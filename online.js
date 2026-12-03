@@ -66,6 +66,7 @@ function lobbyHtml() {
   const curMap = (MAP.LIST.find((d) => d.id === MAP.id) || {}).name || '';
   const mapBox = `<details class="box" ${MAP_OPEN ? 'open' : ''} ontoggle="MAP_OPEN=this.open"><summary style="cursor:pointer"><b>地圖：${curMap}</b>${isHost ? '（房主選擇；點此展開／收起）' : '（由房主決定；點此展開查看）'}</summary>`
     + MAP.LIST.map((d) => `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:4px"><input type="radio" name="mp" ${MAP.id === d.id ? 'checked' : ''} ${isHost ? '' : 'disabled'} onchange="tx({t:'map',id:'${d.id}'})"> <span style="flex:1;min-width:0"><b>${d.name}</b><div style="font-size:12px">${d.desc}</div></span>${mapShape(d)}</label>`).join('') + `</details>`;
+  const winBox = `<div class="box"><b>獲勝條件</b>${isHost ? '（房主決定）' : '（由房主決定）'}<div style="font-size:12px;margin:2px 0 4px">經過或停在起點時，總資產達到下列數額即獲勝</div><select ${isHost ? '' : 'disabled'} onchange="setRule('win',+this.value)">${WIN_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.win || WIN_CHOICES[0]) === v ? 'selected' : ''}>${v.toLocaleString()}${v === WIN_CHOICES[0] ? '（預設）' : ''}</option>`).join('')}</select></div>`;
   const rulesBox = `<div class="box"><b>特殊規則</b>${isHost ? '（房主可勾選；每一項都獨立，可任意組合）' : '（由房主決定）'}`
     + [...new Set(RULE_DEFS.map((d) => d.grp))].map((g) => `<div style="margin-top:6px;font-weight:700;font-size:12px;opacity:.7">${g}</div>`
       + RULE_DEFS.filter((d) => d.grp === g).map((d) => {
@@ -73,7 +74,7 @@ function lobbyHtml() {
         return `<label><input type="checkbox" ${LRULES[d.k] ? 'checked' : ''} ${dis ? 'disabled' : ''} onchange="setRule('${d.k}',this.checked)"> <b>${d.name}</b></label><div style="font-size:12px;margin:0 0 4px 22px">${d.desc}</div>`;
       }).join('')).join('') + `</div>`;
   // 左欄：房號、座位、選代表色與棋子、開始／離開；右欄：特殊規則（寬螢幕並排，不必往下捲才選得到角色；窄螢幕自動換行）
-  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${rulesBox}</div></div>`;
+  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${winBox}${rulesBox}</div></div>`;
 }
 function mk(t) {
   const name = $('#nm').value.trim(); if (!name) return alert('請輸入 ID');

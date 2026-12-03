@@ -145,7 +145,7 @@ function proWeight(i, path) {
     const t = T[id];
     if (t.type === 'gem' && !gems[t.gem]) { gems[t.gem] = 1; gain += 3000; }
     if (t.type === 'start') {
-      if (assets(i) >= MAP.WIN_ASSETS) gain += 1e6;                                  // 經過或停在起點就能獲勝
+      if (assets(i) >= winA()) gain += 1e6;                                  // 經過或停在起點就能獲勝
       if (MAP.GEM_KEYS.every((g) => gems[g])) gain += 8000;
     }
     if (RULES.chest && id === chest && pot > 0) {   // 寶箱：經過領 30%、停下領 80%；停下時除該區外其餘地區股價 +10%（自己的持股跟著漲）
@@ -225,7 +225,7 @@ function proPlanV1(i) {                   // 上一版：這回合在股市格�
   const p = P[i], opp = P.map((_, j) => j).filter((j) => j !== i && P[j].alive), reserve = proReserve(i), out = [];
   const lead = opp.slice().sort((x, y) => assets(y) - assets(x))[0];
   // 領先者越接近獲勝門檻，越不能讓他的股票繼續漲：壓低股價的力道隨他的進度放大
-  const u = lead === undefined ? 1 : 1 + PRO_P.urg * Math.max(0, (assets(lead) / MAP.WIN_ASSETS - 0.6) / 0.4);
+  const u = lead === undefined ? 1 : 1 + PRO_P.urg * Math.max(0, (assets(lead) / winA() - 0.6) / 0.4);
   const home = RK.reduce((b, r) => (p.st[r] > (p.st[b] || 0) ? r : b), RK[0]);   // 我持股最多的區域（主力區）
   const A = assets(i);
   for (const r of RK) {
@@ -238,7 +238,7 @@ function proPlanV1(i) {                   // 上一版：這回合在股市格�
       let s = drift + PRO_P.hold * IM.perShare * (my + qb / 2 - oppHold) + (isHome ? PRO_P.focus : 0);
       // 衝刺：這筆買進把股價推高後，持股增值足以讓總資產跨過獲勝門檻 → 優先做
       const lift = (my + qb) * pr * IM.perShare * qb;
-      const win = PRO_P.finish && A < MAP.WIN_ASSETS && A + lift >= MAP.WIN_ASSETS;
+      const win = PRO_P.finish && A < winA() && A + lift >= winA();
       if (win) s += 1;
       out.push({ r, side: 1, q: qb, score: s, edge: qb * pr * s, win });
     }
@@ -394,7 +394,7 @@ const X3 = { beta: 0.6, H: 8, tIn: 0.5, tOut: 0.2, oppFrac: 0.5, minObj: 1200, m
 const LOT_GRID = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60, 90, 135, 200, 300, 450, 675, 999];
 function proOppW(i, r) {                  // 對手在 r 區的加權持股：領先者（越接近獲勝門檻權重越大）算重一點
   const opp = oppOf(i), lead = opp.slice().sort((x, y) => assets(y) - assets(x))[0];
-  const u = lead === undefined ? 1 : 1 + PRO_P.urg * Math.max(0, (assets(lead) / MAP.WIN_ASSETS - 0.6) / 0.4);
+  const u = lead === undefined ? 1 : 1 + PRO_P.urg * Math.max(0, (assets(lead) / winA() - 0.6) / 0.4);
   return opp.reduce((s, j) => s + P[j].st[r] * (j === lead ? Math.max(1, u) : 0.5), 0);
 }
 function proTollTerm(i, r, m) {           // 股價變動 m 對「這區所有土地過路費」的預期影響（過路費與股價成正比）

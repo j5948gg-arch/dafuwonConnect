@@ -9,8 +9,9 @@ const PAGES = { '/': ['index.html', 'text/html'], '/map.js': ['map.js', 'text/ja
 const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq})';
 const NONE = JSON.stringify({ t: 'none' });
 // 特殊規則：每項獨立開關；「彩池寶箱」必須搭配「土地稅與彩池」
+const WIN_CHOICES = [200000, 300000, 400000, 500000];
 const RULE_KEYS = ['tw', 'div', 'aid', 'imp', 'kline', 'tax', 'chest', 'skull'];
-const cleanRules = (x) => { const o = {}; RULE_KEYS.forEach((k) => (o[k] = !!(x && x[k]))); if (!o.tax) { o.chest = false; o.aid = false; } return o; };
+const cleanRules = (x) => { const o = {}; RULE_KEYS.forEach((k) => (o[k] = !!(x && x[k]))); if (!o.tax) { o.chest = false; o.aid = false; } o.win = WIN_CHOICES.includes(+(x && x.win)) ? +x.win : WIN_CHOICES[0]; return o; };   // 獲勝總資產：房主可選，預設 200000
 const rooms = {}, byToken = {};
 process.on('uncaughtException', (e) => console.error(e));
 

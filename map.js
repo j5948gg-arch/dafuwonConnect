@@ -251,7 +251,41 @@
     tris: [],
   };
 
-  const DEFS = { classic: CLASSIC, heart: HEART, arrow: ARROW, bullet: BULLET, butterfly: BUTTERFLY, shield: SHIELD };
+  // ======== 地圖七：經典2（29 格） ========
+  // 7×7 方格圖（欄 0~6、列 0~6，列 0 在最上面；程式內 y = 6 − 列）。
+  //   外圈 24 格：上下兩排各 7 格（四角是寶石），左右兩側各 4 格；左右兩側正中間各向內凹一格（左＝命運、右＝樂透），凹口與上下兩格以斜線相連。
+  //   中線 5 格：命運 → 南非 → 奈及利亞 → 起點 → 埃及 → 肯亞 → 樂透，把左右兩個凹口接起來（起點在正中央，只有上下兩個方向）。
+  //   排列（第 0~6 列）：
+  //     寶石 印度 中國   股市 帛琉 澳洲 寶石
+  //     泰國 ·    ·      ·    ·    ·    紐西蘭
+  //     日本 ·    南非   奈及利亞 ·  ·    斐濟
+  //     ·    命運 ·      起點  ·    樂透 ·
+  //     法國 ·    ·      埃及  肯亞 ·    美國
+  //     德國 ·    ·      ·    ·    ·    加拿大
+  //     寶石 英國 義大利 休    巴西 墨西哥 寶石
+  const C2_TILES = [
+    START(3, hy6(3)),
+    G('ruby', 0, hy6(0), null), L('印度', 1, hy6(0), 'asia', 1400), L('中國', 2, hy6(0), 'asia', 1650), S(3, hy6(0)), L('帛琉', 4, hy6(0), 'oceania', 1700), L('澳洲', 5, hy6(0), 'oceania', 1800), G('emerald', 6, hy6(0), null),
+    L('泰國', 0, hy6(1), 'asia', 1950), L('紐西蘭', 6, hy6(1), 'oceania', 1550),
+    L('日本', 0, hy6(2), 'asia', 1900), L('南非', 2, hy6(2), 'africa', 1250), L('奈及利亞', 3, hy6(2), 'africa', 1400), L('斐濟', 6, hy6(2), 'oceania', 1550),
+    FATE(1, hy6(3)), LOT(5, hy6(3)),
+    L('法國', 0, hy6(4), 'europe', 1600), L('埃及', 3, hy6(4), 'africa', 1800), L('肯亞', 4, hy6(4), 'africa', 1450), L('美國', 6, hy6(4), 'america', 2000),
+    L('德國', 0, hy6(5), 'europe', 1750), L('加拿大', 6, hy6(5), 'america', 1450),
+    G('sapphire', 0, hy6(6), null), L('英國', 1, hy6(6), 'europe', 1850), L('義大利', 2, hy6(6), 'europe', 1500), REST(3, hy6(6)), L('巴西', 4, hy6(6), 'america', 1300), L('墨西哥', 5, hy6(6), 'america', 1350), G('topaz', 6, hy6(6), null),
+  ];
+  const CLASSIC2 = {
+    id: 'classic2', name: '經典2', desc: '29 格：方形外圈（左右各凹進一格），中線由命運連到樂透、起點在正中央；含股市、休、樂透、命運', bounds: { x0: 0, x1: 6, y0: 0, y1: 6 }, panels: 'center',
+    tiles: C2_TILES,   // 第一格必須是起點
+    links: [
+      // 外圈（順時針）：左上寶石 → 上排 → 右上寶石 → 右側 → 樂透（凹口）→ 右側 → 右下寶石 → 下排 → 左下寶石 → 左側 → 命運（凹口）→ 左側 → 左上寶石
+      ...hcLinks([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [6, 1], [6, 2], [5, 3], [6, 4], [6, 5], [6, 6], [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6], [0, 5], [0, 4], [1, 3], [0, 2], [0, 1], [0, 0]]),
+      // 中線：命運 → 南非 → 奈及利亞 → 起點 → 埃及 → 肯亞 → 樂透
+      ...hcLinks([[1, 3], [2, 2], [3, 2], [3, 3], [3, 4], [4, 4], [5, 3]]),
+    ],
+    tris: [],
+  };
+
+  const DEFS = { classic: CLASSIC, classic2: CLASSIC2, heart: HEART, arrow: ARROW, bullet: BULLET, butterfly: BUTTERFLY, shield: SHIELD };
 
   // ---- 台灣地名版：就地改地區名稱與土地名稱（依各區土地在地圖定義中的順序對應）----
   const TW = {
@@ -315,7 +349,7 @@
   const upCost = (t, lv, sp) => r10(t.price * UP_RATE[lv] * sp / STOCK_REF);
   const GEM_KEYS = Object.keys(GEMS);
   const gemBonus = (level) => 3000 * level;     // 集滿四寶石經過起點的獎金（玩家等級從 1 開始）
-  const WIN_ASSETS = 200000;
+  const WIN_ASSETS = 200000;   // 預設的獲勝總資產；實際門檻由房主在規則區選（RULES.win，見 engine.js 的 winA()）
   const BUYOUT_MULT = 5;                        // 強制併購 = 原始地價 × 5
   const PIC_NAMES = ['翼龍', '血眼怪', '食人花', '鯊魚人', '雞蛇獸', '老鼠', '史萊姆', '紫蛇', '白狼', '風精靈', '法老守衛', '火焰精靈']; // 對應 img/p0.png ~ p11.png
   const PALETTE = [{ n: '紅', c: '#e74c3c' }, { n: '藍', c: '#3498db' }, { n: '綠', c: '#2ecc71' }, { n: '黃', c: '#e6a800' },

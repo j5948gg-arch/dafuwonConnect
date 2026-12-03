@@ -124,7 +124,7 @@ function endTurn(){
 function passStart(i){
   const p=P[i];
   // 1) 先以目前資產判斷是否達成勝利條件
-  if(assets(i)>=MAP.WIN_ASSETS){phase='over';winner=i;choices=null;left=0;hist.push(histNow());log(`${pn(i)} 總資產 ${money(assets(i))}，經過起點，獲得勝利！`);render();return true;}
+  if(assets(i)>=winA()){phase='over';winner=i;choices=null;left=0;hist.push(histNow());log(`${pn(i)} 總資產 ${money(assets(i))}，經過起點，獲得勝利！`);render();return true;}
   // 2) 未達成才發放寶石等級獎勵（獎勵不影響本次判定）
   if(MAP.GEM_KEYS.every(k=>p.gems[k])){
     const b=MAP.gemBonus(p.level);p.cash+=b;p.level++;p.gems={};pendingTrade=true;
@@ -528,7 +528,7 @@ function histChart(){
   const X=k=>L+(W-L-R)*k/(n-1),Y=v=>Tp+(Ht-Tp-B)*(1-v/top),sh=v=>v>=1000?Math.round(v/1000)+'k':v;
   let g='';
   for(let k=0;k<=4;k++){const v=top*k/4;g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L-5}" y="${Y(v)+4}" font-size="10" text-anchor="end" fill="var(--fg)">${sh(v)}</text>`;}
-  if(MAP.WIN_ASSETS<=top)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(MAP.WIN_ASSETS)}" y2="${Y(MAP.WIN_ASSETS)}" stroke="#d9a900" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W-R}" y="${Y(MAP.WIN_ASSETS)-3}" font-size="9" text-anchor="end" fill="#d9a900">勝利 ${sh(MAP.WIN_ASSETS)}</text>`;
+  if(winA()<=top)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(winA())}" y2="${Y(winA())}" stroke="#d9a900" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W-R}" y="${Y(winA())-3}" font-size="9" text-anchor="end" fill="#d9a900">勝利 ${sh(winA())}</text>`;
   const step=Math.ceil((n-1)/8);
   for(let k=0;k<n;k++)if(k%step===0||k===n-1)g+=`<text x="${X(k)}" y="${Ht-8}" font-size="10" text-anchor="middle" fill="var(--fg)">${k===n-1?'終':k}</text>`;
   const lines=P.map((_,i)=>`<polyline points="${hist.map((h,k)=>X(k).toFixed(1)+','+Y(h[i]).toFixed(1)).join(' ')}" fill="none" stroke="${C[i]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(n-1)}" cy="${Y(hist[n-1][i])}" r="3.5" fill="${C[i]}"/>`).join('');
@@ -571,6 +571,8 @@ function closeExtra(){if(!extraOn)return;extraOn=false;if(resumeMove){resumeMove
 const BUY_K=30,SELL_K=15,DIV=0.3,LTAX=0.03,AID_RATE=0.03,CHEST_STOP=0.8,CHEST_PASS=0.3,CHEST_BOOST=0.1,SKULL_DROP=0.2;   // LTAX：進彩池的土地稅率；AID_RATE：進扶貧基金的稅率；CHEST_BOOST：停在寶箱上時，其餘地區的股價漲幅
 // 特殊規則：每一項都能單獨開關（need：必須先開啟的規則）
 const applyLocale=()=>MAP.setLocale(!!RULES.tw);   // 台灣地名版：切換地區與土地名稱
+const WIN_CHOICES=[200000,300000,400000,500000];
+const winA=()=>WIN_CHOICES.includes(+RULES.win)?+RULES.win:MAP.WIN_ASSETS;   // 獲勝總資產（房主在規則區選：20／30／40／50 萬，預設 20 萬）
 const RULE_DEFS=[
   {k:'tw',grp:'版本',name:'台灣地名版',desc:'五大區改為台北市、新北市、台南市、高雄市、台中市，土地改為各區名稱（士林區、板橋區…），股票也一併更名。'},
   {k:'div',grp:'股市',name:'配息',desc:'過路費的 30% 依該區持股比例分給所有持股人。'},
@@ -1013,7 +1015,7 @@ function render(){
   const rl=ROLL_UNTIL-Date.now(),dz=rl>0?`<span class="dz" id="dz" style="animation-delay:-${((1500-rl)/1000).toFixed(2)}s">${DICE_FACES[Math.random()*6|0]}</span>`:'';
   const head=`<div class="box">輪到：<b style="color:${C[turn]}">${pnA(turn)}</b>　<span class="dice">🎲 ${dice||'-'}</span>${dz}<br>${act}</div>`;
   const gemTxt=q=>MAP.GEM_KEYS.map(k=>`<span style="color:${q.gems[k]?MAP.GEMS[k].color:'#999'};font-weight:${q.gems[k]?700:400}">◆${MAP.GEMS[k].name}</span>`).join(' ')+(q.shield?` 🛡×${q.shield}`:'');
-  const pls=P.map((q,i)=>{const A=assets(i),hi=A>=MAP.WIN_ASSETS;return `<div class="box pl${i===turn?' on':''}" style="border-left-color:${C[i]};${q.alive?'':'opacity:.45'}"><img class="pp" src="${picUrl(i)}" alt="${MAP.PIC_NAMES[PIC[i]]||''}"><b>${pnA(i)}</b>${i===ME?'（你）':''}${q.alive?'':'（出局）'}　Lv.${q.level}｜${nm(q.pos)}｜來向：${nm(q.prev)}<br>現金 ${money(q.cash)}｜總資產 ${hi?`<span style="background:#333;color:#ffd21f;font-weight:700;padding:0 5px;border-radius:4px">${money(A)}</span>`:money(A)}<br>${gemTxt(q)}<br>地：${lands(i).map(x=>x.name+'(<b style="color:'+LVC[lv[x.id]||0]+'">'+MAP.LEVELS[lv[x.id]||0]+'</b>)').join('、')||'無'}${RULES.tax?`<br>每輪土地稅預估 ${money(taxOf(i)+aidOf(i))}${RULES.aid?`（含扶貧 ${money(aidOf(i))}）`:''}`:''}${hi&&phase!=='over'&&i===turn?'<br><b style="color:#d9a900">已達 '+money(MAP.WIN_ASSETS)+'，經過或停留起點即獲勝</b>':''}${tradeBtn(i)}</div>`}).join('');
+  const pls=P.map((q,i)=>{const A=assets(i),hi=A>=winA();return `<div class="box pl${i===turn?' on':''}" style="border-left-color:${C[i]};${q.alive?'':'opacity:.45'}"><img class="pp" src="${picUrl(i)}" alt="${MAP.PIC_NAMES[PIC[i]]||''}"><b>${pnA(i)}</b>${i===ME?'（你）':''}${q.alive?'':'（出局）'}　Lv.${q.level}｜${nm(q.pos)}｜來向：${nm(q.prev)}<br>現金 ${money(q.cash)}｜總資產 ${hi?`<span style="background:#333;color:#ffd21f;font-weight:700;padding:0 5px;border-radius:4px">${money(A)}</span>`:money(A)}<br>${gemTxt(q)}<br>地：${lands(i).map(x=>x.name+'(<b style="color:'+LVC[lv[x.id]||0]+'">'+MAP.LEVELS[lv[x.id]||0]+'</b>)').join('、')||'無'}${RULES.tax?`<br>每輪土地稅預估 ${money(taxOf(i)+aidOf(i))}${RULES.aid?`（含扶貧 ${money(aidOf(i))}）`:''}`:''}${hi&&phase!=='over'&&i===turn?'<br><b style="color:#d9a900">已達 '+money(winA())+'，經過或停留起點即獲勝</b>':''}${tradeBtn(i)}</div>`}).join('');
   const stk=`<div class="box"><b>股市</b>${RULE_DEFS.filter(d=>RULES[d.k]).map(d=>` <span class="tag">${d.name}</span>`).join('')}　<span style="font-size:12px">股價走勢與各人持有數在右下角資訊區（可切換）；每區每人持股上限 ${MAXH} 股，單次買賣不限張數</span>`+
     (RULES.tax?`<div style="margin-top:4px">🧰 彩池 <b>${money(pot)}</b>（${!RULES.chest?'未開啟「彩池寶箱」，彩池只會累積':chest>=0?'寶箱在 <b>'+tileTag(chest)+'</b>'+(chestRegion(chest)?'（'+RN(chestRegion(chest))+'）':'')+'，經過可領 '+CHEST_PASS*100+'%、停下領 '+CHEST_STOP*100+'%，停下時'+(chestRegion(chest)?'除'+RN(chestRegion(chest))+'外':'')+'其餘地區股價 +'+CHEST_BOOST*100+'%':pot>0?'下一輪出現':'目前沒有彩池'}）</div>`:'')+
     (RULES.aid?`<div style="margin-top:4px">🤝 扶貧基金 <b>${money(aidPot||0)}</b>（每輪課土地過路費合計的 ${AID_RATE*100}%；第 ${Math.ceil(roundNo/AID_EVERY)*AID_EVERY} 輪結束時發給總資產最低的玩家）</div>`:'')+
