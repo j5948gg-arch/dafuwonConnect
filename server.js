@@ -2,7 +2,13 @@ const http = require('http'), fs = require('fs'), path = require('path'), vm = r
 const { WebSocketServer } = require('ws');
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const SRC_FILES = ['map.js', 'engine.js', 'ai.js'];   // 每開一局新遊戲就重新讀檔：改了 engine.js／ai.js／map.js 不必重啟伺服器
-const PIC_COUNT = 12, COLOR_COUNT = 8;
+const COLOR_COUNT = 8;
+// 棋子圖片張數：數 img 資料夾裡連續的 p0.png、p1.png、p2.png…（放進幾張就有幾張，沒有上限；換圖後不必重啟伺服器，每 5 秒重數一次）
+let PICS = { n: 0, at: 0 };
+const picCount = () => {
+  if (Date.now() - PICS.at > 5000) { let n = 0; while (fs.existsSync(path.join(__dirname, 'img', 'p' + n + '.png'))) n++; PICS = { n, at: Date.now() }; }
+  return PICS.n;
+};
 // 圖片每次都從磁碟讀取（換圖後不必重啟伺服器），並用 ETag 讓瀏覽器每次先確認有沒有更新
 const img = (n) => { const b = fs.readFileSync(path.join(__dirname, 'img', 'p' + n + '.png')); return { b, tag: '"' + require('crypto').createHash('md5').update(b).digest('hex') + '"' }; };
 const PAGES = { '/': ['index.html', 'text/html'], '/map.js': ['map.js', 'text/javascript'], '/engine.js': ['engine.js', 'text/javascript'], '/online.js': ['online.js', 'text/javascript'] };
@@ -36,7 +42,7 @@ function mapList() {
 function send(ws, o) { if (ws && ws.readyState === 1) ws.send(typeof o === 'string' ? o : JSON.stringify(o)); }
 function broadcast(r) {
   const seats = r.seats.map((s) => ({ name: s.name, ai: s.ai, pic: s.pic, color: s.color, away: !!s.away, online: s.ai || !!s.ws }));
-  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
+  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), pics: picCount(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
 }
 function notice(r, msg) { r.seats.forEach((s) => send(s.ws, { t: 'notice', msg })); }
 
@@ -74,8 +80,8 @@ function sync(r, force) {
 }
 // 棋子圖片：座位之間不可重複，新座位隨機分配一個沒人用的
 function freePic(r) {
-  const free = [...Array(PIC_COUNT).keys()].filter((k) => !r.seats.some((s) => s.pic === k));
-  return free[Math.random() * free.length | 0];
+  const free = [...Array(picCount()).keys()].filter((k) => !r.seats.some((s) => s.pic === k));
+  return free.length ? free[Math.random() * free.length | 0] : 0;
 }
 function freeColor(r) {
   for (let k = 0; k < COLOR_COUNT; k++) if (!r.seats.some((s) => s.color === k)) return k;
@@ -146,7 +152,7 @@ function handle(ws, m) {
     case 'pic': {
       const k = m.i;
       if (r.started) return;
-      if (!Number.isInteger(k) || k < 0 || k >= PIC_COUNT) return;
+      if (!Number.isInteger(k) || k < 0 || k >= picCount()) return;
       if (r.seats.some((x) => x !== me && x.pic === k)) return err('這個棋子已被其他玩家選走了');
       me.pic = k; break;
     }
@@ -200,8 +206,8 @@ function handle(ws, m) {
 }
 
 const srv = http.createServer((q, s) => {
-  const url = q.url.split('?')[0], im = url.match(/^\/img\/p(\d{1,2})\.png$/);
-  if (im && +im[1] < PIC_COUNT) {
+  const url = q.url.split('?')[0], im = url.match(/^\/img\/p(\d+)\.png$/);
+  if (im && +im[1] < picCount()) {
     let f; try { f = img(+im[1]); } catch (e) { s.writeHead(404); return s.end('not found'); }
     if (q.headers['if-none-match'] === f.tag) { s.writeHead(304, { ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(); }
     s.writeHead(200, { 'Content-Type': 'image/png', ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(f.b);

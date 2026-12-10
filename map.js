@@ -356,15 +356,18 @@
   const gemBonus = (level) => 3000 * level;     // 集滿四寶石經過起點的獎金（玩家等級從 1 開始）
   const WIN_ASSETS = 200000;   // 預設的獲勝總資產；實際門檻由房主在規則區選（RULES.win，見 engine.js 的 winA()）
   const BUYOUT_MULT = 5;                        // 強制併購 = 原始地價 × 5
-  const PIC_NAMES = ['翼龍', '血眼怪', '食人花', '鯊魚人', '雞蛇獸', '老鼠', '史萊姆', '紫蛇', '白狼', '風精靈', '法老守衛', '火焰精靈']; // 對應 img/p0.png ~ p11.png
+  // 棋子圖片：img/p0.png、p1.png…（張數沒有上限）。名稱只用在提示文字；張數由伺服器依 img 資料夾告知（setPicCount），這裡先放目前的 36 張。
+  const PIC_NAMES = [];
+  const setPicCount = (n) => { PIC_NAMES.length = 0; for (let k = 0; k < n; k++) PIC_NAMES.push('棋子 ' + (k + 1)); };
+  setPicCount(36);
   const PALETTE = [{ n: '紅', c: '#e74c3c' }, { n: '藍', c: '#3498db' }, { n: '綠', c: '#2ecc71' }, { n: '黃', c: '#e6a800' },
     { n: '紫', c: '#8e44ad' }, { n: '粉', c: '#ff7eb6' }, { n: '橘', c: '#f26d1b' }, { n: '棕', c: '#8d5524' }]; // 玩家代表色（房間內不可重複）
-  const PIC_VER = 3;                            // 換圖時把這個數字加 1，瀏覽器就會重新下載
+  const PIC_VER = 4;                            // 換圖時把這個數字加 1，瀏覽器就會重新下載
   const BUYOUT_MAX_LV = 0;                      // 僅限等級 E(0) 的土地可被強制併購
   // 股價隨行為浮動的幅度（比例）
   const IMPACT = { buyLand: 0.02, upgrade: 0.015, sellLand: 0.05, buyout: 0.02, toll: 0.02, perShare: 0.0005 };
 
-  const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, PIC_VER, PALETTE };
+  const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, setPicCount, PIC_VER, PALETTE };
   use(typeof __MAPID === 'string' ? __MAPID : 'classic');   // 伺服器為每一局指定地圖（__MAPID）；瀏覽器預設經典，進房間後依房間設定切換
   if (typeof module !== 'undefined') module.exports = MAP;
   else window.MAP = MAP;
