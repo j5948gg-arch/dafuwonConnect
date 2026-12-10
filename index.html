@@ -75,11 +75,27 @@ input[type=text]{font:inherit;padding:6px;border-radius:6px;border:1px solid var
 .mfx{position:fixed;z-index:60;pointer-events:none;font-size:24px;font-weight:800;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff;animation:mfxup 1.6s ease-out both}
 .mfx.neg{color:#e03131}.mfx.pos{color:#1f9d4d}
 @keyframes mfxup{0%{opacity:0;transform:translateY(10px) scale(.8)}15%{opacity:1;transform:translateY(0) scale(1.15)}100%{opacity:0;transform:translateY(-38px) scale(1)}}
+.lay{font-size:12px;margin:2px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.lay input{vertical-align:middle;width:160px}.lay button{padding:1px 8px;font-size:12px}
 </style></head><body>
 <h1>世界大富翁（連線版）</h1>
 <div id="lobby"></div>
-<div id="game" style="display:none"><div class="topbar"><div id="st" class="box"></div><div id="tb"></div></div><div id="md"></div>
+<div id="game" style="display:none"><div class="topbar"><div id="st" class="box"></div><div id="tb"></div></div><div class="lay" id="lay"><label>版面比例（只影響你自己的畫面）　資訊欄 <input type="range" id="lz" min="30" max="100" step="5" value="60" aria-label="地圖佔畫面寬度"> 地圖 <b id="lzv"></b></label> <button id="lzr" type="button">恢復預設</button></div>
+<div id="md"></div>
 <div class="wrap"><div class="board" id="bd"></div><div class="side" id="sd"></div></div></div>
 <div id="vt"></div>
+<script>
+// 版面比例：地圖佔整個畫面寬度的 30%~100%（資訊欄吃剩下的；放不下就換到地圖下面）。只存在自己的瀏覽器，不影響其他玩家。
+(function(){
+  const bd=document.getElementById('bd'),sd=document.getElementById('sd'),lz=document.getElementById('lz'),lv=document.getElementById('lzv');
+  const apply=v=>{
+    if(v==null){bd.style.flex='';bd.style.maxWidth='';sd.style.flex='';sd.style.minWidth='';lv.textContent='自動';return;}
+    bd.style.flex='0 1 calc('+v+'% - 7px)';bd.style.maxWidth='none';sd.style.flex='1 1 230px';sd.style.minWidth='230px';lv.textContent=v+'%';lz.value=v;
+  };
+  let saved=null;try{const x=parseInt(localStorage.wm_bw,10);if(x>=30&&x<=100)saved=x;}catch(e){}
+  apply(saved);
+  lz.oninput=()=>{const v=+lz.value;apply(v);try{localStorage.wm_bw=v;}catch(e){}};
+  document.getElementById('lzr').onclick=()=>{apply(null);try{localStorage.removeItem('wm_bw');}catch(e){}};
+})();
+</script>
 <script src="/map.js"></script><script src="/engine.js"></script><script src="/online.js"></script>
 </body></html>
