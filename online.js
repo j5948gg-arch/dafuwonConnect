@@ -75,8 +75,16 @@ function lobbyHtml() {
         const dis = !isHost || (d.need && !LRULES[d.need]);
         return `<label><input type="checkbox" ${LRULES[d.k] ? 'checked' : ''} ${dis ? 'disabled' : ''} onchange="setRule('${d.k}',this.checked)"> <b>${d.name}</b></label><div style="font-size:12px;margin:0 0 4px 22px">${d.desc}</div>`;
       }).join('')).join('') + `</div>`;
-  // 左欄：房號、座位、選代表色與棋子、開始／離開；右欄：特殊規則（寬螢幕並排，不必往下捲才選得到角色；窄螢幕自動換行）
-  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${cashBox}${winBox}${rulesBox}</div></div>`;
+  // 最右欄：四個座位的棋子大圖（自己與其他玩家都看得到；空位顯示問號），隨玩家換棋子／換色即時更新
+  const pcards = [0, 1, 2, 3].map((i) => {
+    const s = SEATS[i];
+    if (!s) return `<div class="pcard empty"><div class="pimg">?</div><div class="pn">空位</div><div class="pt"></div></div>`;
+    const col = MAP.PALETTE[s.color].c, tags = [i === HOST ? '👑 房主' : '', i === ME ? '你' : '', s.ai && !/^AI/.test(s.name) ? 'AI' : '', s.online ? '' : '離線'].filter(Boolean);
+    return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}"><img src="/img/p${s.pic}.png?v=${MAP.PIC_VER}" alt="${MAP.PIC_NAMES[s.pic] || ''}"><div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
+  }).join('');
+  const pieces = `<div class="lobp"><div class="box"><b>玩家棋子</b><div class="pgrid">${pcards}</div></div></div>`;
+  // 左欄：房號、座位、選代表色與棋子、開始／離開；中欄：特殊規則；右欄：玩家棋子大圖（寬螢幕並排，不必往下捲才選得到角色；窄螢幕自動換行）
+  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${cashBox}${winBox}${rulesBox}</div>${pieces}</div>`;
 }
 function mk(t) {
   const name = $('#nm').value.trim(); if (!name) return alert('請輸入 ID');
