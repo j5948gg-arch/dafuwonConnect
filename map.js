@@ -357,6 +357,12 @@
   const WIN_ASSETS = 200000;   // 預設的獲勝總資產；實際門檻由房主在規則區選（RULES.win，見 engine.js 的 winA()）
   const BUYOUT_MULT = 5;                        // 強制併購 = 原始地價 × 5
   // 棋子圖片：img/p0.png、p1.png…（張數沒有上限）。名稱只用在提示文字；張數由伺服器依 img 資料夾告知（setPicCount），這裡先放目前的 36 張。
+  // 走路動畫（精靈圖）：img/w<棋子圖編號>.png ＋ 同名設定檔 w<編號>.json（棋子 9 ＝ p8.png ＝ w8.png／w8.json）。
+  // 設定與張數一樣由伺服器掃描 img 資料夾後告知（setWalk），放進去就生效，不必改程式；用 tools/make_walk.py 可以從壓縮檔直接產生這兩個檔。
+  // 設定檔欄位：n 影格數、cols 欄數、w／h 每格大小（精靈圖像素）、fps 播放速度（每秒幾格）、sw／sh 靜態圖在精靈圖座標下的大小、ox／oy 格子左上角相對靜態圖左上角的位移。
+  // 圖中角色預設朝左，往右走時程式會自動鏡像。
+  const WALK = {};
+  const setWalk = (o) => { for (const k of Object.keys(WALK)) delete WALK[k]; Object.assign(WALK, o || {}); };
   const PIC_NAMES = [];
   const setPicCount = (n) => { PIC_NAMES.length = 0; for (let k = 0; k < n; k++) PIC_NAMES.push('棋子 ' + (k + 1)); };
   setPicCount(36);
@@ -367,7 +373,7 @@
   // 股價隨行為浮動的幅度（比例）
   const IMPACT = { buyLand: 0.02, upgrade: 0.015, sellLand: 0.05, buyout: 0.02, toll: 0.02, perShare: 0.0005 };
 
-  const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, setPicCount, PIC_VER, PALETTE };
+  const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, setPicCount, WALK, setWalk, PIC_VER, PALETTE };
   use(typeof __MAPID === 'string' ? __MAPID : 'classic');   // 伺服器為每一局指定地圖（__MAPID）；瀏覽器預設經典，進房間後依房間設定切換
   if (typeof module !== 'undefined') module.exports = MAP;
   else window.MAP = MAP;

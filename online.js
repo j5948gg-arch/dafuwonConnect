@@ -32,6 +32,7 @@ function connect() {
     if (m.t === 'none') { ROOM = null; STARTED = false; DRAW = null; return view(); }
     DRAW = m.draw || null;
     if (m.map && MAP.id !== m.map) { MAP.use(m.map); relayout(); const bd = $('#bd'); if (bd) bd.innerHTML = ''; }   // 房間選的地圖（換地圖後重畫棋盤）
+    if (m.walks) MAP.setWalk(m.walks);   // 有走路動畫的棋子與設定，以伺服器 img 資料夾為準
     if (m.pics && MAP.PIC_NAMES.length !== m.pics) MAP.setPicCount(m.pics);   // 棋子圖片張數以伺服器 img 資料夾為準
     if (m.now) SRVOFF = m.now - Date.now();   // 伺服器與本機的時間差（拍賣倒數用）
     ROOM = m.code; SEATS = m.seats; HOST = m.host; ME = m.you; STARTED = m.started; LRULES = m.rules || {};

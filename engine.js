@@ -899,33 +899,65 @@ function tokTarget(){
   P.forEach((p,i)=>{
     if(!p.alive)return;
     const t=T[p.pos],x=cx(t)-W/2,y=cy(t)-H/2,me=i===turn&&phase!=='over';
-    if(me)out[i]={x:cx(t)+27,y:y+H-TK/2-1,me};                       // 輪到的玩家：放大，在格子右下
+    if(me)out[i]={x:cx(t)+27,y:y+H-TK/2-1,me,pos:p.pos};                       // 輪到的玩家：放大，在格子右下
     else{
       const k=P.filter((q,j)=>q.alive&&q.pos===p.pos&&j<i&&!(j===turn&&phase!=='over')).length;
-      out[i]={x:x+4+TK*SM/2+k*16,y:y+H-4-TK*SM/2,me};                // 其他玩家：縮小，由左下角往右排
+      out[i]={x:x+4+TK*SM/2+k*16,y:y+H-4-TK*SM/2,me,pos:p.pos};                // 其他玩家：縮小，由左下角往右排
     }
   });
   return out;
 }
+/* ---------- 走路動畫：有精靈圖的棋子（MAP.WALK）移動時播放；圖中角色朝左，往右走就鏡像 ---------- */
+const WALK_OFF=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches;   // 系統設定「減少動態效果」時不播
+const walkUrl=i=>`/img/w${PIC[i]}.png?v=${MAP.PIC_VER}`;
+let walkRaf=0;
+function walkTick(now){
+  walkRaf=0;const g=$('#gk');if(!g)return;let more=false;
+  g.querySelectorAll('.tok').forEach(el=>{
+    const W=el._wk;if(!W||!el._on)return;
+    if(now<el._wu){
+      more=true;const f=Math.floor((now-el._w0)*W.fps/1000)%W.n;
+      if(f!==el._wf){el._wf=f;el.querySelector('.wk').setAttribute('viewBox',`${f%W.cols*W.w} ${Math.floor(f/W.cols)*W.h} ${W.w} ${W.h}`);}
+    }else{el._on=false;el.querySelector('.wk').setAttribute('visibility','hidden');el.querySelector('.st').setAttribute('visibility','visible');}   // 走完：換回靜態圖
+  });
+  if(more)walkRaf=requestAnimationFrame(walkTick);
+}
+function walkGo(el,dx,sec,side){   // 這一步移動 sec 秒、水平位移 dx；side＝新位置在起點的左(-1)／右(1)／同一欄(0)：開始（或延續）走路動畫
+  if(!el._wk||!el._wl||WALK_OFF||typeof requestAnimationFrame!=='function')return;
+  const now=performance.now();
+  // 朝向：左右移動看方向（圖中角色朝左，往右走才鏡像）；上下移動則面朝起點（在起點左邊就朝右、右邊就朝左），和起點同一欄時沿用上次朝向
+  const face=Math.abs(dx)>1?(dx>0?1:-1):(side?-side:0);
+  if(face)el.querySelector('.fl').setAttribute('transform',face>0?'scale(-1,1)':'');
+  el._wu=now+sec*1000+90;   // 多撐 90ms，連續的步伐之間不會跳回靜止
+  if(!el._on){el._on=true;el._w0=now;el._wf=-1;el.querySelector('.st').setAttribute('visibility','hidden');el.querySelector('.wk').setAttribute('visibility','visible');}
+  if(!walkRaf)walkRaf=requestAnimationFrame(walkTick);
+}
+// 走路動畫格子在棋子座標裡的位置與大小：靜態圖顯示在 TK×TK 的框裡（置中、等比縮放），格子相對靜態圖左上角位移 (ox,oy)，單位是精靈圖像素
+const walkBox=wk=>{const sw=wk.sw||wk.w,sh=wk.sh||wk.h,k=TK/sh;return{x:-TK*sw/sh/2+(wk.ox||0)*k,y:-TK/2+(wk.oy||0)*k,w:wk.w*k,h:wk.h*k};};
 function updateTokens(){
   const g=$('#gk');if(!g)return;
   const tg=tokTarget();
   [...g.children].forEach(el=>{if(!tg[el.getAttribute('data-i')])el.remove();});
   Object.keys(tg).forEach(i=>{
-    const a=tg[i];let el=g.querySelector(`[data-i="${i}"]`);
+    const a=tg[i],wk=MAP.WALK&&MAP.WALK[PIC[i]];let el=g.querySelector(`[data-i="${i}"]`);
     const tf=`translate(${a.x}px,${a.y}px)`;
     if(!el){
       el=document.createElementNS(SVGNS,'g');el.setAttribute('class','tok');el.setAttribute('data-i',i);
-      el.style.transform=tf;el._x=a.x;el._y=a.y;
-      el.innerHTML=`<g class="tk${a.me?' me':''}"><ellipse cx="0" cy="${TK*.42}" rx="${TK*.38}" ry="${TK*.12}" fill="${C[i]}" stroke="#fff" stroke-width="1.5"/><image href="${picUrl(i)}" x="${-TK/2}" y="${-TK/2}" width="${TK}" height="${TK}"/></g>`;
+      el.style.transform=tf;el._x=a.x;el._y=a.y;el._pos=a.pos;
+      el.innerHTML=`<g class="tk${a.me?' me':''}"><ellipse cx="0" cy="${TK*.42}" rx="${TK*.38}" ry="${TK*.12}" fill="${C[i]}" stroke="#fff" stroke-width="1.5"/><image class="st" href="${picUrl(i)}" x="${-TK/2}" y="${-TK/2}" width="${TK}" height="${TK}"/>${wk?`<g class="fl"><svg class="wk" x="${walkBox(wk).x}" y="${walkBox(wk).y}" width="${walkBox(wk).w}" height="${walkBox(wk).h}" viewBox="0 0 ${wk.w} ${wk.h}" visibility="hidden"><image href="${walkUrl(i)}" width="${wk.w*wk.cols}" height="${wk.h*Math.ceil(wk.n/wk.cols)}"/></svg></g>`:''}</g>`;
       g.appendChild(el);
+      if(wk&&!WALK_OFF){   // 精靈圖載入完成才啟用（沒載好就照舊滑動，不會閃一下空白）
+        el._wk=wk;const ok=()=>{el._wl=true;};
+        const im=el.querySelector('.wk image');if(im)im.addEventListener('load',ok);setTimeout(ok,2500);
+      }
     }else{
       if(el._x!==a.x||el._y!==a.y){
-        const d=Math.hypot(a.x-el._x,a.y-el._y);
-        el.style.transitionDuration=(d>SX*1.6?.55:.24)+'s'; // 單步移動 0.24 秒；傳送/長距離 0.55 秒
+        const d=Math.hypot(a.x-el._x,a.y-el._y),dx=a.x-el._x,sec=d>SX*1.6?.55:.24;
+        el.style.transitionDuration=sec+'s'; // 單步移動 0.24 秒；傳送/長距離 0.55 秒
         el.style.transform=tf;el._x=a.x;el._y=a.y;
+        if(el._pos!==a.pos)walkGo(el,dx,sec,Math.sign(cx(T[a.pos])-cx(T.find(t=>t.type==='start'))));   // 只有「換到另一格」才播走路；同一格內因輪替/同格重疊造成的位置微調不算
       }
-      el.firstChild.classList.toggle('me',!!a.me);
+      el._pos=a.pos;el.firstChild.classList.toggle('me',!!a.me);
     }
   });
 }

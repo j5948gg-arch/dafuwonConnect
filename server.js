@@ -9,8 +9,25 @@ const picCount = () => {
   if (Date.now() - PICS.at > 5000) { let n = 0; while (fs.existsSync(path.join(__dirname, 'img', 'p' + n + '.png'))) n++; PICS = { n, at: Date.now() }; }
   return PICS.n;
 };
+// 走路動畫：img 資料夾裡成對的 w<編號>.png（精靈圖）＋ w<編號>.json（設定），同樣每 5 秒重掃一次；回傳 { 編號: 設定 }
+let WALKS = { o: {}, at: 0 };
+const walkCfg = () => {
+  if (Date.now() - WALKS.at > 5000) {
+    const o = {}, dir = path.join(__dirname, 'img');
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        const m = f.match(/^w(\d+)\.json$/);
+        if (!m || !fs.existsSync(path.join(dir, 'w' + m[1] + '.png'))) continue;
+        try { o[m[1]] = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { /* 設定檔壞掉就略過這個棋子 */ }
+      }
+    } catch (e) { /* 沒有 img 資料夾 */ }
+    WALKS = { o, at: Date.now() };
+  }
+  return WALKS.o;
+};
 // 圖片每次都從磁碟讀取（換圖後不必重啟伺服器），並用 ETag 讓瀏覽器每次先確認有沒有更新
-const img = (n) => { const b = fs.readFileSync(path.join(__dirname, 'img', 'p' + n + '.png')); return { b, tag: '"' + require('crypto').createHash('md5').update(b).digest('hex') + '"' }; };
+// 讀圖檔（kind：p＝棋子圖、w＝走路動畫精靈圖），附 ETag
+const img = (n, kind = 'p') => { const b = fs.readFileSync(path.join(__dirname, 'img', kind + n + '.png')); return { b, tag: '"' + require('crypto').createHash('md5').update(b).digest('hex') + '"' }; };
 const PAGES = { '/': ['index.html', 'text/html'], '/map.js': ['map.js', 'text/javascript'], '/engine.js': ['engine.js', 'text/javascript'], '/online.js': ['online.js', 'text/javascript'] };
 const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq})';
 const NONE = JSON.stringify({ t: 'none' });
@@ -42,7 +59,7 @@ function mapList() {
 function send(ws, o) { if (ws && ws.readyState === 1) ws.send(typeof o === 'string' ? o : JSON.stringify(o)); }
 function broadcast(r) {
   const seats = r.seats.map((s) => ({ name: s.name, ai: s.ai, pic: s.pic, color: s.color, away: !!s.away, online: s.ai || !!s.ws }));
-  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), pics: picCount(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
+  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), pics: picCount(), walks: walkCfg(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
 }
 function notice(r, msg) { r.seats.forEach((s) => send(s.ws, { t: 'notice', msg })); }
 
@@ -206,9 +223,9 @@ function handle(ws, m) {
 }
 
 const srv = http.createServer((q, s) => {
-  const url = q.url.split('?')[0], im = url.match(/^\/img\/p(\d+)\.png$/);
-  if (im && +im[1] < picCount()) {
-    let f; try { f = img(+im[1]); } catch (e) { s.writeHead(404); return s.end('not found'); }
+  const url = q.url.split('?')[0], im = url.match(/^\/img\/([pw])(\d+)\.png$/);
+  if (im && (im[1] === 'w' || +im[2] < picCount())) {
+    let f; try { f = img(+im[2], im[1]); } catch (e) { s.writeHead(404); return s.end('not found'); }
     if (q.headers['if-none-match'] === f.tag) { s.writeHead(304, { ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(); }
     s.writeHead(200, { 'Content-Type': 'image/png', ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(f.b);
   }
