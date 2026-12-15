@@ -7,6 +7,18 @@ const ALL_MODAL_FN = [].concat(...Object.values(MODAL_FN));
 function safeAct(fn, a, ex) {
   if (phase === 'over' || !Array.isArray(a)) return;
   const int = (v) => Number.isInteger(v), reg = (r) => RK.includes(r);
+  const who0 = ex && ex.who;   // 賭場：非自己回合的玩家隨時可操作，不受彈窗限制（各函式自行檢查資格）
+  if (/^casino/.test(fn)) {
+    switch (fn) {
+      case 'casinoOpen': return casinoOpen(who0);
+      case 'casinoClose': return casinoClose(who0);
+      case 'casinoBet': return typeof a[0] === 'string' && Number.isInteger(a[1]) && casinoBet(who0, a[0], a[1]);
+      case 'casinoUndo': return casinoUndo(who0);
+      case 'casinoClear': return casinoClear(who0);
+      case 'casinoAgain': return casinoAgain(who0);
+    }
+    return;
+  }
   const m = auc ? 'auc' : cardShow ? 'card' : offer ? 'offer' : ask ? 'ask' : alloc ? 'alloc' : need ? 'need' : '';
   if (m ? !MODAL_FN[m].includes(fn) : ALL_MODAL_FN.includes(fn)) return;
   const who = ex && ex.who;   // 由伺服器填入的座位編號（不是玩家自己送的）

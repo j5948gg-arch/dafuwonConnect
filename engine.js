@@ -20,7 +20,7 @@ const SX=108,SY=94,W=100,H=80,PAD=10;
 const cx=t=>PAD+W/2+(t.x-MAP.B.x0)*SX, cy=t=>PAD+H/2+(MAP.B.y1-t.y)*SY;   // 座標 → 畫面位置（依地圖範圍置中）
 const T=MAP.TILES, RK=Object.keys(MAP.REGIONS), RN=r=>MAP.REGIONS[r].name, IM=MAP.IMPACT, $=s=>document.querySelector(s);
 const START_CASH=40000, CASH_CHOICES=[10000,20000,30000,40000], startCash=()=>CASH_CHOICES.includes(+RULES.cash)?+RULES.cash:START_CASH, MAXH=999, money=n=>n.toLocaleString('en-US');
-let P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,turn,phase,left,dice,rollSeq=0,first,choices,busy,logs,need,qty,np=2,force='0',lotto,lottoUsed=false,landSeq=0,LSEL=[],LSKIP=-1,LSEL_SEQ=-1;   // lotto：樂透狀態；lottoUsed：本回合已買過；landSeq：每次停下 +1（用來判斷是不是新的一次停留）；LSEL／LSKIP／LSEL_SEQ 只存在自己的畫面（選號中的號碼、已按「不買了」）
+let P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,turn,phase,left,dice,rollSeq=0,first,choices,busy,logs,need,qty,np=2,force='0',lotto,lottoUsed=false,landSeq=0,LSEL=[],LSKIP=-1,LSEL_SEQ=-1,casino=null;   // lotto：樂透狀態；lottoUsed：本回合已買過；landSeq：每次停下 +1（用來判斷是不是新的一次停留）；LSEL／LSKIP／LSEL_SEQ 只存在自己的畫面（選號中的號碼、已按「不買了」）
 
 function reset(){
   applyLocale();
@@ -28,7 +28,7 @@ function reset(){
   owner={};lv={};inv={};mono={};monoLvDone={};winner=-1;chg=Object.fromEntries(RK.map(r=>[r,0]));stock=Object.fromEntries(RK.map(r=>[r,150+(Math.random()*151|0)]));
   qty=Object.fromEntries(RK.map(r=>[r,1]));sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
   turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;mfx=[];mfxSeq=0;
-  logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;render();
+  logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;casino=casinoNew();render();
 }
 const nm=id=>id==null?'—':T[id].name;
 const log=s=>{logs.unshift(s);if(logs.length>40)logs.pop();};
@@ -91,6 +91,7 @@ function fate(k){
   render();
 }
 function pay(from,to,amt,desc,after){
+  if(P[from].cash<amt)casinoRelease(from);
   const p=P[from],done=()=>{p.cash-=amt;if(to>=0){P[to].cash+=amt;mfxAdd(from,-amt);mfxAdd(to,amt);}log(`${pn(from)} ${to>=0?'付給 '+pn(to)+' ':'支付'}${desc} ${money(amt)}`);if(after)after();};
   if(p.cash>=amt){done();return true;}
   if(assets(from)<amt){bankrupt(from,to);return false;}
@@ -98,7 +99,7 @@ function pay(from,to,amt,desc,after){
   return true;
 }
 function bankrupt(i,to){
-  const p=P[i];if(to>=0){P[to].cash+=p.cash;mfxAdd(i,-p.cash);mfxAdd(to,p.cash);}p.cash=0;p.alive=false;
+  casinoDrop(i);const p=P[i];if(to>=0){P[to].cash+=p.cash;mfxAdd(i,-p.cash);mfxAdd(to,p.cash);}p.cash=0;p.alive=false;
   RK.forEach(r=>p.st[r]=0);lands(i).forEach(t=>{delete owner[t.id];delete lv[t.id];delete inv[t.id];delete landMod[t.id];});monoSync();p.gems={};lottoRelease(i);
   log(`${pn(i)} 資產不足，破產出局`);
   if(P.filter(q=>q.alive).length<2){phase='over';winner=P.findIndex(q=>q.alive);hist.push(histNow());log(`${pn(winner)} 獲勝！`);render();}
@@ -113,7 +114,7 @@ function endTurn(){
     roundEnd();if(phase==='over')return;
     nt=old;do{nt=(nt+1)%np;}while(!P[nt].alive);
   }
-  turn=nt;kTouch();
+  turn=nt;kTouch();casinoKick(turn);
   upUsed=0;upIds=[];flipUsed=false;justBought=-1;traded={};extraOn=false;offerN=0;lottoUsed=false;LSEL=[];
   if(turn<=old)hist.push(histNow());   // 繞完一圈（每位玩家都行動過）：記錄各人總資產
   if(deck.every(d=>d.by>=0)){newDeck();log('49 張牌已翻完，重新洗牌');}
@@ -581,6 +582,7 @@ const RULE_DEFS=[
   {k:'tax',grp:'土地',name:'土地稅與彩池',desc:'每輪結束，依各人土地過路費合計的 3% 課稅，進入彩池。'},
   {k:'aid',grp:'土地',name:'扶貧計畫',need:'tax',desc:'每輪結束，依各人土地過路費合計的 3% 課稅，進入扶貧基金（與彩池寶箱同時開啟時，兩邊各課 3%）；每過 10 回合，基金全數發放給當下總資產最低的玩家（同額並列則平分）。需先開啟「土地稅與彩池」。'},
   {k:'chest',grp:'土地',name:'彩池寶箱',need:'tax',desc:'彩池以寶箱出現在隨機空格；經過寶箱可領彩池的 30%、停在寶箱上可領 80%（剩下的留在彩池）。任一種領取後，寶箱立刻換位置。若是停留於該格，除該格所在地區外，其餘地區股價 +10%。需先開啟「土地稅與彩池」。'},
+  {k:'casino',grp:'娛樂',name:'賭場',desc:'非自己回合的玩家可隨時開啟賭場，玩三顆骰子的骰寶（大小、單一數字、總和、組合、雙骰、圍骰）打發等待時間。所有在賭場內的人共用同一桌：下注 15 秒、開骰結算。下注現金立刻暫押，中獎拿回本金＋賠率；輪到自己的回合時賭場強制關閉，尚未開骰的賭注全額退回。每局最多押 10,000，下注後至少保留 1,000 現金。'},
   {k:'skull',grp:'事件',name:'骷髏',desc:'骷髏出現在隨機空格；停在那格，該格所在地區股價 −20%，之後骷髏換到別格。白格（起點、股市、黃寶石，不屬於任何地區）沒有效果，只會換位置。'},
 ];
 const tileTag=id=>nm(id)+(nm(id)==='股市'&&T.filter(t=>t.type==='stock').length>1?(T[id].y>0?'（上方）':'（下方）'):'');   // 有兩個股市同名時：標示上方／下方
@@ -631,6 +633,7 @@ function landTax(){
   P.forEach((p,i)=>{
     if(!p.alive)return;
     const tx=taxOf(i),aid=aidOf(i),amt=tx+aid;if(amt<=0)return;   // 彩池 3%；扶貧計畫開啟時另外再課 3%（兩者各自獨立計算）
+    if(p.cash<amt)casinoRelease(i);
     if(p.cash<amt)autoRaise(i,amt);
     if(p.cash<amt){log(`${pn(i)} 付不出土地稅 ${money(amt)}，破產出局`);pot+=p.cash;bankrupt(i,-1);return;}
     p.cash-=amt;pot+=tx;aidPot+=aid;mfxAdd(i,-amt);
@@ -821,6 +824,148 @@ function aucEnd(){
     log(`🔨 流標：沒有人競標，銀行以底價 ${money(a.base)} 收購 ${nm(id)}`);
   }
   monoSync();chk();
+}
+/* ---------- 賭場（特殊規則）：骰寶 ----------
+   房間開啟「賭場」後，非自己回合的玩家可隨時進出賭場，專門給等待中的玩家殺時間。三顆骰子、依骰寶規則下注。
+   所有在賭場內的玩家共用同一桌：下注 15 秒 → 開骰結算 6 秒 → 下一局。
+   下注時現金立刻扣下（暫押在桌上），開骰後中獎者拿回「本金＋賠率」；輪到自己的回合，賭場強制關閉，尚未開骰的賭注全額退回。
+   賭金由銀行吞吐（不經過其他玩家）。每局押注上限 CS_MAX，下注後現金至少保留 CS_KEEP；若閒置期間遇到強制付款（稅金等），賭注會先退回現金。
+   賠率（賠 N＝贏 N 倍本金，另退回本金）：大／小 1 賠 1（三顆同點通殺）、單一數字 1／2／3 賠 1／2／3（出現幾顆賠幾倍）、
+   總和 4~17（60／30／17／12／8／6…）、兩骰組合 5 賠 1、雙骰 10 賠 1、指定圍骰 180 賠 1、任意圍骰 30 賠 1。 */
+const CS_CHIPS=[100,500,1000,5000],CS_MAX=10000,CS_KEEP=1000,CS_BET_MS=15000,CS_RES_MS=6000;
+const CS_SUM={4:60,5:30,6:17,7:12,8:8,9:6,10:6,11:6,12:6,13:8,14:12,15:17,16:30,17:60};
+const CS_KEY=/^(big|small|tri|n[1-6]|d[1-6]|t[1-6]|s(?:[4-9]|1[0-7])|p[1-6]-[1-6])$/;
+const casinoNew=()=>({phase:'bet',endAt:0,dice:[0,0,0],users:{},bets:{},last:{},res:null,hist:[],seq:0});
+const csUsers=()=>Object.keys(casino.users).filter(k=>casino.users[k]).map(Number);
+const csStake=i=>(casino.bets[i]||[]).reduce((s,b)=>s+b[1],0);
+function csPay(key,d){   // 每 1 元本金拿回幾元（含本金；0＝輸）
+  const [a,b,c]=d,s=a+b+c,tri=a===b&&b===c,cnt=k=>d.filter(x=>x===k).length;
+  if(key==='big')return !tri&&s>=11?2:0;
+  if(key==='small')return !tri&&s<=10?2:0;
+  if(key==='tri')return tri?31:0;
+  const k=+key.slice(1);
+  switch(key[0]){
+    case 'n':return cnt(k)?1+cnt(k):0;
+    case 'd':return cnt(k)>=2?11:0;
+    case 't':return tri&&a===k?181:0;
+    case 's':return s===k?1+CS_SUM[k]:0;
+    case 'p':{const [x,y]=key.slice(1).split('-').map(Number);return cnt(x)&&cnt(y)?6:0;}
+  }
+  return 0;
+}
+function csRefund(i){const n=csStake(i);if(n>0)P[i].cash+=n;casino.bets[i]=[];return n;}
+function casinoRelease(i){   // 強制付款前：把這位玩家桌上的賭注退回現金（人還留在賭場）
+  if(!casino||!(casino.bets[i]||[]).length)return;
+  const n=csRefund(i);log(`🎰 ${pn(i)} 現金不足，桌上的賭注 ${money(n)} 已退回`);
+}
+function casinoDrop(i){if(casino&&casino.users[i]){csRefund(i);delete casino.users[i];}}   // 破產出局：靜靜移出賭場
+function casinoKick(i){   // 輪到這位玩家：強制關閉賭場並退回賭注
+  if(!casino||!casino.users[i])return;
+  const n=csRefund(i);delete casino.users[i];
+  log(`🎰 輪到 ${pn(i)}，賭場已關閉`+(n>0?`，尚未開骰的賭注 ${money(n)} 已退回`:''));
+}
+function casinoOpen(i){
+  if(!casino||!RULES.casino||phase==='over'||!Number.isInteger(i)||!P[i]||!P[i].alive||i===turn||casino.users[i])return;
+  const was=csUsers().length;casino.users[i]=true;
+  if(!was){casino.phase='bet';casino.endAt=Date.now()+CS_BET_MS;casino.res=null;}
+  render();
+}
+function casinoClose(i){
+  if(!casino||!casino.users[i])return;
+  csRefund(i);delete casino.users[i];render();
+}
+function csPlace(i,key,chip){
+  if(!casino||!casino.users[i]||casino.phase!=='bet'||!P[i]||!P[i].alive||i===turn)return false;
+  if(typeof key!=='string'||!CS_KEY.test(key)||!CS_CHIPS.includes(chip))return false;
+  if(key[0]==='p'&&key!=='p'){const [x,y]=key.slice(1).split('-').map(Number);if(x>=y)return false;}
+  if(csStake(i)+chip>CS_MAX||P[i].cash-chip<CS_KEEP)return false;
+  P[i].cash-=chip;(casino.bets[i]||(casino.bets[i]=[])).push([key,chip]);return true;
+}
+function casinoBet(i,key,chip){if(csPlace(i,key,chip))render();}
+function casinoUndo(i){
+  if(!casino||!casino.users[i]||casino.phase!=='bet')return;
+  const b=casino.bets[i]||[];if(!b.length)return;
+  P[i].cash+=b.pop()[1];render();
+}
+function casinoClear(i){if(casino&&casino.users[i]&&casino.phase==='bet'){csRefund(i);render();}}
+function casinoAgain(i){   // 重押上一局的所有賭注（買得起的部分）
+  if(!casino||!casino.users[i]||casino.phase!=='bet'||(casino.bets[i]||[]).length)return;
+  (casino.last[i]||[]).forEach(([k,c])=>csPlace(i,k,c));render();
+}
+function csRoll(){
+  const now=Date.now(),d=[0,0,0].map(()=>1+(Math.random()*6|0)),s=d[0]+d[1]+d[2],tri=d[0]===d[1]&&d[1]===d[2],res={};
+  csUsers().forEach(i=>{
+    const bs=casino.bets[i]||[];if(!bs.length)return;
+    const agg={};bs.forEach(([k,a])=>agg[k]=(agg[k]||0)+a);
+    let stake=0,pay=0;const wins=[];
+    Object.keys(agg).forEach(k=>{stake+=agg[k];const m=csPay(k,d);if(m>0){pay+=agg[k]*m;wins.push(k);}});
+    P[i].cash+=pay;if(pay>0)mfxAdd(i,pay);
+    res[i]={stake,pay,wins};casino.last[i]=bs.map(b=>b.slice());casino.bets[i]=[];
+    if(pay-stake>=5000)log(`🎰 ${pn(i)} 在賭場大贏 ${money(pay-stake)}！（${d.join('・')}）`);
+  });
+  casino.dice=d;casino.res=res;casino.hist.unshift({d,s,tri});if(casino.hist.length>10)casino.hist.pop();
+  casino.phase='res';casino.endAt=now+CS_RES_MS;casino.seq++;
+}
+function casinoTick(){   // 伺服器定時呼叫：下注時間到就開骰；結算畫面時間到就開下一局
+  if(!casino||!RULES.casino||phase==='over')return;
+  csUsers().forEach(i=>{if(!P[i]||!P[i].alive)casinoDrop(i);});
+  const us=csUsers();
+  if(!us.length){if(casino.endAt){casino.endAt=0;casino.phase='bet';casino.res=null;}return;}
+  const now=Date.now();if(now<casino.endAt)return;
+  if(casino.phase==='bet'){
+    if(!us.some(i=>csStake(i)>0)){casino.endAt=now+CS_BET_MS;return;}   // 沒有人下注：不開骰，繼續等
+    csRoll();
+  }else{casino.phase='bet';casino.res=null;casino.endAt=now+CS_BET_MS;}
+}
+let CS_MIN=false,CS_CHIP=500,CS_WAS=false;   // 只存在自己的畫面：收合、目前選的籌碼、上一次是否在賭場內
+const csLeft=()=>Math.max(0,casino.endAt-(Date.now()+(typeof SRVOFF==='undefined'?0:SRVOFF)));
+function csLabel(k){
+  if(k==='big')return '大';if(k==='small')return '小';if(k==='tri')return '任意圍骰';
+  const v=k.slice(1);
+  switch(k[0]){case 'n':return '單 '+v;case 'd':return '雙 '+v;case 't':return '圍 '+v;case 's':return '總和 '+v;case 'p':return '組合 '+v.replace('-','·');}
+  return k;
+}
+function casinoTimer(){   // 瀏覽器端每 0.2 秒更新倒數（不重畫整個畫面）
+  if(typeof casino==='undefined'||!casino)return;const t=$('#cs_t'),b=$('#cs_b');if(!t)return;
+  const ms=csLeft();t.textContent=casino.endAt?Math.ceil(ms/1000):'—';
+  if(b)b.style.width=(casino.endAt?ms/(casino.phase==='bet'?CS_BET_MS:CS_RES_MS)*100:0).toFixed(1)+'%';
+}
+function casinoRender(){
+  const el=$('#cs');if(!el)return;
+  const me=typeof ME==='number'?ME:-1;
+  const on=!!(casino&&RULES&&RULES.casino&&me>=0&&P[me]&&P[me].alive&&casino.users[me]&&phase!=='over');
+  if(CS_WAS&&!on&&me>=0&&me===turn&&phase!=='over'&&typeof toast==='function')toast('輪到你了！賭場已關閉，尚未開骰的賭注已退回');
+  CS_WAS=on;
+  if(!on){el.innerHTML='';return;}
+  const old=el.firstElementChild?el.firstElementChild.scrollTop:0,bet=casino.phase==='bet',cash=P[me].cash,stake=csStake(me);
+  const agg={};(casino.bets[me]||[]).forEach(([k,a])=>agg[k]=(agg[k]||0)+a);
+  const bar=`<div style="background:var(--bd);border-radius:6px;height:8px;overflow:hidden"><div id="cs_b" style="height:100%;background:var(--accent);width:${casino.endAt?(csLeft()/(bet?CS_BET_MS:CS_RES_MS)*100).toFixed(1):0}%"></div></div>`;
+  const head=`<b>🎰 賭場・骰寶</b>　${bet?'下注中':'開獎'} <b id="cs_t">${casino.endAt?Math.ceil(csLeft()/1000):'—'}</b> 秒　現金 <b>${money(cash)}</b>　已押 <b>${money(stake)}</b>`;
+  if(CS_MIN){el.innerHTML=`<div class="cs csmin"><div style="flex:1">${head}${bar}</div><button onclick="CS_MIN=false;casinoRender()">展開</button><button onclick="casinoClose()">離開</button></div>`;return;}
+  const d=casino.dice,has=d[0]>0,sum=d[0]+d[1]+d[2],tri=has&&d[0]===d[1]&&d[1]===d[2];
+  const fresh=!bet&&casino.endAt-CS_RES_MS+900>Date.now()+(typeof SRVOFF==='undefined'?0:SRVOFF);
+  const dh=has?d.map((v,k)=>`<span class="csd${fresh?' roll':''}" style="animation-delay:${k*0.08}s">${DICE_FACES[v-1]}</span>`).join(''):'<span class="csd" style="opacity:.3">？？？</span>';
+  const kind=has?(tri?'圍骰（大小通殺）':sum>=11?'大':'小'):'';
+  const R=casino.res&&casino.res[me],rtxt=!bet?(R?`你押 ${money(R.stake)}，拿回 <b>${money(R.pay)}</b>（${R.pay-R.stake>=0?'+':'−'}${money(Math.abs(R.pay-R.stake))}）${R.wins.length?'　中：'+R.wins.map(csLabel).join('、'):''}`:'<span style="opacity:.7">這局你沒有下注</span>'):'';
+  const hist=casino.hist.map(h=>`<span class="csh${h.tri?' tri':''}" title="${h.d.join('・')}">${h.s}</span>`).join('');
+  const btn=(k,label,odds)=>`<button class="csb${agg[k]?' on':''}" ${bet?'':'disabled'} onclick="casinoBet('${k}',CS_CHIP)"><span>${label}</span><small>${odds}</small>${agg[k]?`<i>${money(agg[k])}</i>`:''}</button>`;
+  const grid=(cols,items)=>`<div class="csg" style="grid-template-columns:repeat(${cols},1fr)">${items.join('')}</div>`;
+  const six=[1,2,3,4,5,6],sums=Object.keys(CS_SUM).map(Number),pairs=[];six.forEach(x=>six.forEach(y=>{if(x<y)pairs.push([x,y]);}));
+  const others=csUsers().filter(i=>i!==me).map(i=>`<span class="sw" style="background:${C[i]}"></span>${pn(i)} ${csStake(i)>0?'押 '+money(csStake(i)):'觀望'}`).join('　');
+  const chips=CS_CHIPS.map(c=>`<button class="csc${CS_CHIP===c?' on':''}" onclick="CS_CHIP=${c};casinoRender()">${money(c)}</button>`).join('');
+  el.innerHTML=`<div class="cs">
+    <div>${head}　<button onclick="CS_MIN=true;casinoRender()">收合</button><button onclick="casinoClose()">離開賭場</button></div>${bar}
+    <div class="csr"><div>${dh}</div><div><b style="font-size:20px">${has?sum:''}</b> ${kind}<div style="font-size:12px">${hist||'尚無紀錄'}</div></div></div>
+    ${rtxt?`<div class="csres">${rtxt}</div>`:''}
+    <div style="margin:6px 0 2px">籌碼 ${chips}　<button onclick="casinoUndo()" ${bet&&stake?'':'disabled'}>撤銷上一注</button><button onclick="casinoClear()" ${bet&&stake?'':'disabled'}>全部退回</button>${bet&&!stake&&casino.last[me]&&casino.last[me].length?'<button onclick="casinoAgain()">重押上一局</button>':''}</div>
+    <div class="cst">大小與圍骰</div>${grid(3,[btn('small','小 4–10','1 賠 1'),btn('big','大 11–17','1 賠 1'),btn('tri','任意圍骰','30 賠 1')])}
+    <div class="cst">單一數字（出現幾顆賠幾倍）</div>${grid(6,six.map(v=>btn('n'+v,DICE_FACES[v-1]+' '+v,'1/2/3 賠')))}
+    <div class="cst">總和</div>${grid(7,sums.map(s=>btn('s'+s,String(s),CS_SUM[s]+' 賠 1')))}
+    <div class="cst">兩骰組合（兩個數字都出現）5 賠 1</div>${grid(5,pairs.map(([x,y])=>btn('p'+x+'-'+y,x+'·'+y,'5 賠 1')))}
+    <div class="cst">雙骰（至少兩顆同點）10 賠 1</div>${grid(6,six.map(v=>btn('d'+v,'雙 '+v,'10 賠 1')))}
+    <div class="cst">指定圍骰（三顆同點）180 賠 1</div>${grid(6,six.map(v=>btn('t'+v,'圍 '+v,'180 賠 1')))}
+    <div style="font-size:12px;margin-top:6px;opacity:.85">${others?'同桌：'+others+'<br>':''}每局最多押 ${money(CS_MAX)}，下注後現金至少保留 ${money(CS_KEEP)}。輪到你的回合時賭場會強制關閉，尚未開骰的賭注全額退回。大小遇到圍骰通殺。</div></div>`;
+  if(el.firstElementChild)el.firstElementChild.scrollTop=old;
 }
 function confirmNeed(){const d=need.done;need=null;d();render();}
 function cancelNeed(){need=null;render();}
@@ -1058,7 +1203,7 @@ function render(){
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
   $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`;
-  mfxPlay();
+  mfxPlay();casinoRender();
   $('#md').innerHTML=auc?aucModal():cardShow?cardModal():alloc?allocModal():ask?askModal():need?modal():offer?offerModal():tradeUI?composeModal():'';
 }
 const CARDS=buildCards();

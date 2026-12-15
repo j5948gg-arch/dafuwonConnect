@@ -14,11 +14,13 @@ offerMake = (to, want, give, cash) => rpc('offerMake', to, want, give, cash); of
 offerDecline = () => rpc('offerDecline'); offerCancel = () => rpc('offerCancel');
 sellStock = (r, n) => rpc('sellStock', r, n); sellEnough = (r) => rpc('sellEnough', r); sellLand = (id) => rpc('sellLand', id); aucBid = () => rpc('aucBid');
 closeExtra = () => rpc('closeExtra'); lottoBuy = (ns) => rpc('lottoBuy', ns);
+casinoOpen = () => rpc('casinoOpen'); casinoClose = () => rpc('casinoClose'); casinoBet = (k, c) => rpc('casinoBet', k, c);
+casinoUndo = () => rpc('casinoUndo'); casinoClear = () => rpc('casinoClear'); casinoAgain = () => rpc('casinoAgain');
 confirmNeed = () => rpc('confirmNeed'); cancelNeed = () => rpc('cancelNeed');
 
 const setRule = (k, v) => tx({ t: 'rules', rules: { ...LRULES, [k]: v } });
 function applyState(s) {
-  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq } = s);
+  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
   applyLocale();   // 台灣地名版：依伺服器的規則切換地名
 }
 function connect() {
@@ -100,9 +102,11 @@ const doForce = () => confirm('確定要強制關閉遊戲，讓所有人回到�
 const doDraw = () => confirm('要發起平局投票嗎？所有真人玩家過半數（含剛好一半）同意即平局，並回到組隊房間。') && tx({ t: 'drawstart' });
 const doLeave = () => confirm('要暫時離開嗎？離開期間由 AI 代為操作，你隨時可以回來按「接手操作」繼續玩。') && tx({ t: 'leave' });
 const away = () => !!(SEATS[ME] && SEATS[ME].away);
+const casinoBtn = () => (typeof RULES !== 'undefined' && RULES && RULES.casino && phase !== 'over' && P[ME] && P[ME].alive && !away() && ME !== turn)
+  ? (casino && casino.users[ME] ? '<button onclick="CS_MIN=false;casinoRender()">🎰 賭場</button>' : '<button onclick="casinoOpen()">🎰 開啟賭場</button>') : '';
 function topButtons() {
   if (away()) return '<button class="big" onclick="tx({t:\'resume\'})">關閉 AI，接手操作</button>' + (ME === HOST ? '<button class="danger" onclick="doForce()">強制關閉</button>' : '');
-  return (ME === HOST ? '<button class="danger" onclick="doForce()">強制關閉</button>' : '') +
+  return casinoBtn() + (ME === HOST ? '<button class="danger" onclick="doForce()">強制關閉</button>' : '') +
     (phase !== 'over' ? `<button onclick="doDraw()" ${DRAW ? 'disabled' : ''}>發起平局</button>` : '') +
     '<button onclick="doLeave()">離開</button>';
 }
@@ -129,7 +133,7 @@ function view() {
       : mine ? '<b class="hint">輪到你了</b>' : `等待 <b style="color:${C[turn]}">${pnA(turn)}</b> 操作…`);
   render();
 }
-setInterval(() => { if (typeof auc !== 'undefined' && auc) aucTimer(); }, 200);
+setInterval(() => { if (typeof auc !== 'undefined' && auc) aucTimer(); casinoTimer(); }, 200);
 connect();
 
 let MAP_OPEN = false;   // 大廳的地圖選項平常收起，自己展開後重畫也保持展開（只影響自己的畫面）

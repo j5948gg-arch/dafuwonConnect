@@ -83,6 +83,17 @@ input[type=text]{font:inherit;padding:6px;border-radius:6px;border:1px solid var
 .mfx{position:fixed;z-index:60;pointer-events:none;font-size:24px;font-weight:800;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff;animation:mfxup 1.6s ease-out both}
 .mfx.neg{color:#e03131}.mfx.pos{color:#1f9d4d}
 @keyframes mfxup{0%{opacity:0;transform:translateY(10px) scale(.8)}15%{opacity:1;transform:translateY(0) scale(1.15)}100%{opacity:0;transform:translateY(-38px) scale(1)}}
+.cs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(580px,100%);max-height:78vh;overflow:auto;z-index:4;box-sizing:border-box;background:var(--panel);border:2px solid var(--accent);border-bottom:0;border-radius:12px 12px 0 0;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));font-size:14px;box-shadow:0 -4px 16px rgba(0,0,0,.35)}
+.cs.csmin{display:flex;gap:6px;align-items:center;max-height:none}.cs button{margin:2px;padding:4px 10px;font-size:13px}
+.csr{display:flex;gap:14px;align-items:center;margin:6px 0}.csd{display:inline-block;font-size:52px;line-height:1;margin-right:4px}
+.csd.roll{animation:csroll .9s ease-out both}@keyframes csroll{0%{transform:translateY(-30px) rotate(-200deg);opacity:0}60%{transform:translateY(4px) rotate(20deg);opacity:1}100%{transform:none}}
+.csh{display:inline-block;min-width:20px;text-align:center;margin:1px;padding:0 4px;border-radius:9px;background:var(--bd);font-size:12px}.csh.tri{background:var(--accent);color:#222;font-weight:700}
+.csres{background:var(--bg);border-radius:6px;padding:4px 8px;margin:4px 0;font-size:13px}
+.cst{font-size:12px;font-weight:700;opacity:.75;margin:6px 0 2px}.csg{display:grid;gap:4px}
+.csb{position:relative;margin:0!important;padding:5px 2px!important;display:flex;flex-direction:column;align-items:center;line-height:1.2;font-size:13px!important}.csb small{font-size:10px;opacity:.7}
+.csb.on{outline:2px solid var(--accent);background:var(--bd)}.csb i{position:absolute;top:-6px;right:-2px;background:var(--accent);color:#222;font-style:normal;font-size:10px;font-weight:700;padding:0 5px;border-radius:8px}
+.csc{border-radius:50%!important;min-width:52px;padding:6px 4px!important}.csc.on{background:var(--accent);color:#222;font-weight:800}
+@media (prefers-reduced-motion:reduce){.csd.roll{animation:none}}
 .lay{font-size:12px;margin:2px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.lay input{vertical-align:middle;width:160px}.lay button{padding:1px 8px;font-size:12px}
 </style></head><body>
 <h1>世界大富翁（連線版）</h1>
@@ -91,6 +102,7 @@ input[type=text]{font:inherit;padding:6px;border-radius:6px;border:1px solid var
 <div id="md"></div>
 <div class="wrap"><div class="board" id="bd"></div><div class="side" id="sd"></div></div></div>
 <div id="vt"></div>
+<div id="cs"></div>
 <script>
 // 版面比例：地圖佔整個畫面寬度的 30%~100%（資訊欄吃剩下的；放不下就換到地圖下面）。只存在自己的瀏覽器，不影響其他玩家。
 (function(){

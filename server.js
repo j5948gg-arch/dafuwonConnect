@@ -29,12 +29,12 @@ const walkCfg = () => {
 // 讀圖檔（kind：p＝棋子圖、w＝走路動畫精靈圖），附 ETag
 const img = (n, kind = 'p') => { const b = fs.readFileSync(path.join(__dirname, 'img', kind + n + '.png')); return { b, tag: '"' + require('crypto').createHash('md5').update(b).digest('hex') + '"' }; };
 const PAGES = { '/': ['index.html', 'text/html'], '/map.js': ['map.js', 'text/javascript'], '/engine.js': ['engine.js', 'text/javascript'], '/online.js': ['online.js', 'text/javascript'] };
-const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq})';
+const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq,casino})';
 const NONE = JSON.stringify({ t: 'none' });
 // 特殊規則：每項獨立開關；「彩池寶箱」必須搭配「土地稅與彩池」
 const WIN_CHOICES = [200000, 300000, 400000, 500000];
 const CASH_CHOICES = [10000, 20000, 30000, 40000];
-const RULE_KEYS = ['tw', 'div', 'aid', 'imp', 'kline', 'tax', 'chest', 'skull'];
+const RULE_KEYS = ['tw', 'div', 'aid', 'imp', 'kline', 'tax', 'chest', 'skull', 'casino'];
 const cleanRules = (x) => { const o = {}; RULE_KEYS.forEach((k) => (o[k] = !!(x && x[k]))); if (!o.tax) { o.chest = false; o.aid = false; } o.win = WIN_CHOICES.includes(+(x && x.win)) ? +x.win : WIN_CHOICES[0]; o.cash = CASH_CHOICES.includes(+(x && x.cash)) ? +x.cash : 40000;   // 起始現金：房主可選，預設 40000
     return o; };   // 獲勝總資產：房主可選，預設 200000
 const rooms = {}, byToken = {};
@@ -125,6 +125,7 @@ function leave(ws) {
   if (!r.started) { delete byToken[s.token]; drop(ws); send(ws, NONE); return; }
   // 遊戲進行中「離開」＝暫時離開：座位保留，由 AI 代為操作；玩家隨時可按「接手操作」(resume) 或重新連線後接手
   s.away = true; s.awayAt = Date.now();
+  if (r.ctx) { try { ev(r, 'casinoClose(' + r.seats.indexOf(s) + ')'); } catch (e) { console.error(e); } }   // 暫時離開：賭場關閉並退回賭注
   notice(r, s.name + ' 暫時離開，由 AI 代打');
   tallyDraw(r); broadcast(r);
 }
@@ -259,6 +260,7 @@ setInterval(() => {
         if (s && (s.ai || s.away || (!s.ws && now - s.off > 20000))) ev(r, 'aiStep()'); // AI 座位、暫時離開、或離線超過 20 秒：由 AI 代打
       }
       ev(r, 'aucTick()');   // 拍賣：時間到就結算這一時段
+      ev(r, 'casinoTick()');   // 賭場：下注時間到就開骰結算
       sync(r);
     } catch (e) { console.error(e); }
   }
