@@ -6,7 +6,7 @@ const rpc = (fn, ...args) => tx({ t: 'act', fn, args });
 qty = Object.fromEntries(RK.map((r) => [r, 1]));
 
 roll = () => rpc('roll'); pick = (to) => rpc('pick', to); buyLand = () => rpc('buyLand'); buyout = () => rpc('buyout');
-upgradeAt = (id) => rpc('upgradeAt', id); endTurn = () => rpc('endTurn'); flipAt = (k) => rpc('flipAt', k); cardOk = () => rpc('cardOk');
+upgradeAt = (id) => rpc('upgradeAt', id); investAt = (id, amt) => rpc('investAt', id, amt); endTurn = () => rpc('endTurn'); flipAt = (k) => rpc('flipAt', k); cardOk = () => rpc('cardOk');
 askPick = (k) => rpc('askPick', k); askSkip = () => rpc('askSkip');
 allocOk = () => tx({ t: 'act', fn: 'allocOk', args: [], vals: alloc.vals });
 trade = (r, s) => tx({ t: 'act', fn: 'trade', args: [r, s], q: qty[r] });

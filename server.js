@@ -34,7 +34,7 @@ const NONE = JSON.stringify({ t: 'none' });
 // 特殊規則：每項獨立開關；「彩池寶箱」必須搭配「土地稅與彩池」
 const WIN_CHOICES = [200000, 300000, 400000, 500000];
 const CASH_CHOICES = [10000, 20000, 30000, 40000];
-const RULE_KEYS = ['tw', 'div', 'aid', 'imp', 'kline', 'tax', 'chest', 'skull', 'casino'];
+const RULE_KEYS = ['tw', 'div', 'aid', 'imp', 'kline', 'tax', 'chest', 'skull', 'casino', 'invest'];
 const cleanRules = (x) => { const o = {}; RULE_KEYS.forEach((k) => (o[k] = !!(x && x[k]))); if (!o.tax) { o.chest = false; o.aid = false; } o.win = WIN_CHOICES.includes(+(x && x.win)) ? +x.win : WIN_CHOICES[0]; o.cash = CASH_CHOICES.includes(+(x && x.cash)) ? +x.cash : 40000;   // 起始現金：房主可選，預設 40000
     return o; };   // 獲勝總資產：房主可選，預設 200000
 const rooms = {}, byToken = {};

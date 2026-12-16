@@ -36,7 +36,8 @@ const lands=i=>T.filter(t=>owner[t.id]===i);
 const stockVal=i=>RK.reduce((s,r)=>s+P[i].st[r]*stock[r],0);
 const landVal=t=>t.price+(inv[t.id]||0);
 const assets=i=>P[i].cash+stockVal(i)+lands(i).reduce((s,t)=>s+landVal(t),0);
-const tollOf=t=>Math.max(10,Math.round(MAP.tollOf(t,lv[t.id]||0,stock[t.region])*(tollMod[t.region]||1)*(landMod[t.id]||1)*(monoOwner(t.region)>=0?1.2:1)/10)*10);
+const tollCalc=(t,iv)=>Math.max(10,Math.round(MAP.tollOf(t,RULES.invest?0:(lv[t.id]||0),stock[t.region])*(RULES.invest?1+iv/t.price:1)*(tollMod[t.region]||1)*(landMod[t.id]||1)*(monoOwner(t.region)>=0?1.2:1)/10)*10);   // iv＝累積增資（只有「增資」規則才計入）
+const tollOf=t=>tollCalc(t,inv[t.id]||0);
 const tollMulOf=r=>((tollMod[r]||1)*(monoOwner(r)>=0?1.2:1)).toFixed(2);   // 該區過路費倍率（卡牌調整×獨佔 1.2）
 const upOf=t=>MAP.upCost(t,lv[t.id]||0,stock[t.region]);
 const hasStock=i=>RK.some(r=>P[i].st[r]>0);
@@ -145,15 +146,77 @@ const upFull=()=>upUsed>=upCap();
 const canUpHere=id=>{const q=T[P[turn].pos];return q.type==='start'||onOwnS()||(q.type==='land'&&q.id===id)||(q.type==='stock'&&noTrade());};
 function upgradeAt(id){
   const t=T[id],l=lv[id]||0;
-  if(phase!=='act'||need||upFull()||upIds.includes(id)||owner[id]!==turn||l>=5||justBought===id||!canUpHere(id))return;
+  if(RULES.invest||phase!=='act'||need||upFull()||upIds.includes(id)||owner[id]!==turn||l>=5||justBought===id||!canUpHere(id))return;
   const c=upOf(t);
   spend(c,`升級 ${t.name} 為 ${MAP.LEVELS[l+1]} 級`,()=>{P[turn].cash-=c;inv[id]=(inv[id]||0)+c;lv[id]=l+1;upUsed++;upIds.push(id);bump(t.region,IM.upgrade);log(`${pn(turn)} 升級 ${t.name}：${MAP.LEVELS[l]}→${MAP.LEVELS[l+1]}（${money(c)}）`);});
 }
 function buyout(){
   const p=P[turn],t=T[p.pos],o=owner[t.id];
-  if(phase!=='act'||need||t.type!=='land'||o===undefined||o===turn||(lv[t.id]||0)>MAP.BUYOUT_MAX_LV)return;
-  const c=MAP.BUYOUT_MULT*t.price;
+  if(phase!=='act'||need||t.type!=='land'||o===undefined||o===turn||(!RULES.invest&&(lv[t.id]||0)>MAP.BUYOUT_MAX_LV))return;
+  const c=buyoutCost(t);
   spend(c,`強制併購 ${t.name}`,()=>{p.cash-=c;P[o].cash+=c;mfxAdd(turn,-c);mfxAdd(o,c);owner[t.id]=turn;justBought=t.id;bump(t.region,IM.buyout);log(`${pn(turn)} 強制併購 ${t.name}，付給${pn(o)} ${money(c)}`);monoSync();});
+}
+
+/* ---------- 增資（特殊規則）----------
+   取代「升級」：等級制 E~S 暫時移除，每塊地改看「累積增資」（inv，上限 INV_MAX＝99,999）。
+   過路費 ＝ E 級基本過路費 ×（1 ＋ 累積增資 ÷ 地價）× 區域／卡牌／獨佔倍率；增資金額任意（1～剩餘額度，且不超過現金）。
+   每回合限增資一次、只能一塊地；時機沿用升級：停在自己的地、起點、或股票格且本回合沒買賣股票時，可挑「任何一塊自己的地」；本回合買下土地（含併購）後整回合不能增資。付款走 spend()：現金不夠可先賣股票湊錢。
+   股價：所屬區漲幅 ＝ 1.5% ×（增資金額 ÷ 地價的一半），單次上限 15%（invPct）。
+   併購：成本 ＝ 5 × max(地價, 當下過路費)，不再限 E 級（buyoutCost）；累積增資隨地一起轉給新地主。
+   獨佔區只剩股價 +20%、過路費 +20%（不再升級）；寶石獎金不變；原本調整等級的命運牌改成等值的免費增資／減資。 */
+const INV_MAX=99999;
+const invPct=(t,amt)=>Math.min(0.15,0.015*amt/(t.price/2));
+const invRoom=id=>INV_MAX-(inv[id]||0);
+const buyoutCost=t=>MAP.BUYOUT_MULT*(RULES.invest?Math.max(t.price,tollOf(t)):t.price);
+const canInvHere=id=>{const q=T[P[turn].pos];return q.type==='start'||(q.type==='land'&&owner[q.id]===turn)||(q.type==='stock'&&noTrade());};
+function investAt(id,amt){
+  const t=T[id];
+  if(!RULES.invest||phase!=='act'||need||upFull()||justBought>=0||!t||t.type!=='land'||owner[id]!==turn||upIds.includes(id)||!canInvHere(id))return;
+  if(!Number.isInteger(amt)||amt<1||amt>invRoom(id))return;
+  // 沿用升級的付款流程：現金不夠時可以先賣股票（或拍賣土地）湊錢；湊不到（總資產不足）就不能增資
+  spend(amt,`增資 ${t.name} ${money(amt)}`,()=>{
+    if(owner[id]!==turn||amt>invRoom(id))return;   // 湊錢時若賣掉了這塊地就取消
+    const o=tollOf(t),r=t.region,p0=stock[r],pct=invPct(t,amt);
+    P[turn].cash-=amt;mfxAdd(turn,-amt);inv[id]=(inv[id]||0)+amt;upUsed++;upIds.push(id);bump(r,pct);
+    log(`${pn(turn)} 增資 ${t.name} ${money(amt)}（累積 ${money(inv[id])}）：過路費 ${money(o)}→${money(tollOf(t))}，${RN(r)}股價 ${p0}→${stock[r]}`);
+  });
+}
+function freeInvest(id,frac,who){   // 命運牌：免費增資（地價 × frac，受上限限制）
+  const t=T[id],amt=Math.min(invRoom(id),Math.round(t.price*frac/10)*10);
+  if(amt<=0){log(`${t.name} 增資已達上限`);return;}
+  inv[id]=(inv[id]||0)+amt;bump(t.region,invPct(t,amt));
+  log(`${pn(who)} 的 ${t.name} 獲得免費增資 ${money(amt)}（累積 ${money(inv[id])}，過路費 ${money(tollOf(t))}）`);
+}
+let INV_ID=-1,INV_AMT=1000;   // 只存在自己的畫面：目前選的土地與輸入的金額
+const cpt=n=>n<1000?String(n):(n/1000).toFixed(n>=10000||n%1000===0?(n%1000===0?0:1):1).replace(/\.0$/,'')+'k';
+const invBadge=(x,y,v)=>{if(!v)return '';const s='+'+cpt(v),w=Math.max(26,s.length*8+8);return `<rect x="${x+4}" y="${y+4}" width="${w}" height="19" rx="5" fill="#2f6fdb" stroke="#fff" stroke-width="1.5"/><text x="${x+4+w/2}" y="${y+18}" font-size="13" font-weight="800" fill="#fff" text-anchor="middle">${s}</text>`;};
+const landTag=x=>RULES.invest?`${x.name}${(inv[x.id]||0)?`(<b style="color:#2f6fdb">+${cpt(inv[x.id])}</b>)`:''}`:`${x.name}(<b style="color:${LVC[lv[x.id]||0]}">${MAP.LEVELS[lv[x.id]||0]}</b>)`;
+function invUpd(){
+  const s=$('#inv_id'),a=$('#inv_amt');if(!s||!a)return;
+  INV_ID=+s.value;const t=T[INV_ID],mx=Math.min(invRoom(INV_ID),assets(turn));
+  const v=Math.round(+a.value);INV_AMT=Number.isFinite(v)?v:0;
+  const ok=Number.isInteger(INV_AMT)&&INV_AMT>=1&&INV_AMT<=mx,pv=$('#inv_pv'),go=$('#inv_go');
+  if(go)go.disabled=!ok;
+  if(!pv)return;
+  if(!ok){pv.innerHTML=`<span style="color:#d33">金額需為 1～${money(mx)}（此地剩餘額度 ${money(invRoom(INV_ID))}，總資產 ${money(assets(turn))}）</span>`;return;}
+  const pct=invPct(t,INV_AMT),r=t.region;
+  pv.innerHTML=`累積增資 ${money(inv[INV_ID]||0)} → <b>${money((inv[INV_ID]||0)+INV_AMT)}</b>　過路費 ${money(tollOf(t))} → <b>${money(tollCalc(t,(inv[INV_ID]||0)+INV_AMT))}</b><br>${RN(r)}股價 ${stock[r]} → 約 ${Math.round(sf[r]*(1+pct))}（+${(pct*100).toFixed(1)}%）`;
+}
+function invSet(n){const a=$('#inv_amt'),s=$('#inv_id');if(!a||!s)return;a.value=n==='max'?Math.min(invRoom(+s.value),assets(turn)):n;invUpd();}
+function invGo(){invUpd();investAt(INV_ID,INV_AMT);}
+function investAct(t){   // 操作區的增資面板（依目前所在格決定能不能用）
+  if(t.type==='stock'){if(upUsed)return '<div>本回合已增資（本次不能買賣股票）</div>';if(!noTrade())return '<div>已買賣股票，本次不能增資</div>';}
+  else if(upUsed)return '<div>本回合已增資</div>';
+  if(justBought>=0)return '<div>本回合剛買下土地（或併購），買完就結束，不能增資</div>';
+  const ls=lands(turn).filter(x=>invRoom(x.id)>0&&!upIds.includes(x.id));
+  if(!ls.length)return lands(turn).length?'<div>沒有可增資的土地（已達 99,999 上限）</div>':'<div>你還沒有土地可以增資</div>';
+  if(!ls.some(x=>x.id===INV_ID))INV_ID=ls[0].id;
+  const mx=Math.min(invRoom(INV_ID),assets(turn));if(!(INV_AMT>=1))INV_AMT=1000;
+  const opts=ls.map(x=>`<option value="${x.id}" ${x.id===INV_ID?'selected':''}>${x.name}｜地價 ${money(x.price)}｜已增資 ${money(inv[x.id]||0)}｜過路費 ${money(tollOf(x))}</option>`).join('');
+  return `<div class="hint">${t.type==='stock'?'不買賣股票時，可改為增資一塊土地（增資後本次不能買賣股票）':'可增資一塊自己的土地（每回合一次，每塊地累積上限 99,999）'}；現金不夠可先賣股票湊錢</div>
+    <div class="invp"><select id="inv_id" onchange="invUpd()" style="max-width:100%">${opts}</select>
+    <div>金額 <input id="inv_amt" type="number" min="1" max="${mx}" step="1" inputmode="numeric" value="${INV_AMT}" oninput="invUpd()" style="width:110px"> <button onclick="invSet(1000)">1,000</button><button onclick="invSet(5000)">5,000</button><button onclick="invSet(10000)">10,000</button><button onclick="invSet('max')">最大</button></div>
+    <div id="inv_pv" style="font-size:12px;margin:3px 0"></div><button id="inv_go" class="big" onclick="invGo()">確認增資</button></div>`;
 }
 
 /* ---------- 選項視窗 ---------- */
@@ -214,8 +277,8 @@ function randGem(i,missingOnly){
 function buildCards(){
   const c=[],add=(name,fn)=>c.push({name,fn});
   add('前進一格',()=>advance(1));
-  add('選擇一塊自己持有的E級土地連升兩級',i=>pickTile('哪一塊自己的 E 級土地連升兩級（E→C）？',lands(i).filter(t=>(lv[t.id]||0)===0),id=>{lv[id]=2;log(`${pn(i)} 的 ${nm(id)} 由 E 級連升兩級為 C 級`);}));
-  add('選擇場上一塊被持有的土地下降一級（E級不能選）',i=>askBox('哪一塊被持有的土地下降一級？（E 級不能選）',T.filter(t=>t.type==='land'&&owner[t.id]!==undefined&&(lv[t.id]||0)>=1).map(t=>({label:`${MAP.LEVELS[lv[t.id]||0]}級 ${t.name}（${RN(t.region)}，${pn(owner[t.id])}）`,fn:()=>{const l=lv[t.id]||0;lv[t.id]=l-1;log(`${nm(t.id)}（${pn(owner[t.id])}）由 ${MAP.LEVELS[l]} 級降為 ${MAP.LEVELS[l-1]} 級`);}}))));
+  add('選擇一塊自己持有的E級土地連升兩級',i=>RULES.invest?pickTile('哪一塊自己的土地獲得免費增資（地價×70%）？',lands(i).filter(t=>invRoom(t.id)>0),id=>freeInvest(id,0.7,i)):pickTile('哪一塊自己的 E 級土地連升兩級（E→C）？',lands(i).filter(t=>(lv[t.id]||0)===0),id=>{lv[id]=2;log(`${pn(i)} 的 ${nm(id)} 由 E 級連升兩級為 C 級`);}));
+  add('選擇場上一塊被持有的土地下降一級（E級不能選）',i=>RULES.invest?askBox('哪一塊被持有的土地減資（地價×50%，最多減到 0）？',T.filter(t=>t.type==='land'&&owner[t.id]!==undefined&&(inv[t.id]||0)>0).map(t=>({label:`${t.name}（${RN(t.region)}，${pn(owner[t.id])}，累積增資 ${money(inv[t.id])}）`,fn:()=>{const c=Math.min(inv[t.id],Math.round(t.price*.5/10)*10);inv[t.id]-=c;log(`${nm(t.id)}（${pn(owner[t.id])}）被減資 ${money(c)}，累積 ${money(inv[t.id])}，過路費 ${money(tollOf(t))}`);}}))):askBox('哪一塊被持有的土地下降一級？（E 級不能選）',T.filter(t=>t.type==='land'&&owner[t.id]!==undefined&&(lv[t.id]||0)>=1).map(t=>({label:`${MAP.LEVELS[lv[t.id]||0]}級 ${t.name}（${RN(t.region)}，${pn(owner[t.id])}）`,fn:()=>{const l=lv[t.id]||0;lv[t.id]=l-1;log(`${nm(t.id)}（${pn(owner[t.id])}）由 ${MAP.LEVELS[l]} 級降為 ${MAP.LEVELS[l-1]} 級`);}}))));
   add('指定傳送至任一土地格',i=>pickTile('傳送到哪塊土地？',T.filter(t=>t.type==='land'),id=>teleport(i,id)));
   add('返回起點',i=>teleport(i,0));
   RK.forEach((r,k)=>add(`獲得${k+1}區股票10張`,i=>addSt(i,r,10)));
@@ -244,12 +307,13 @@ function buildCards(){
   add('隨機一區域股票上升20%',()=>bump(rnd(RK),.2));
   add('隨機一區域股票下降10%',()=>bump(rnd(RK),-.1));
   add('持有的E級土地全部升為D級，過路費減半',i=>{
+    if(RULES.invest){const ls=lands(i).filter(t=>invRoom(t.id)>0);if(!ls.length)return log('沒有可增資的土地');ls.forEach(t=>freeInvest(t.id,0.5,i));return;}
     const ls=lands(i).filter(t=>(lv[t.id]||0)===0);if(!ls.length)return log('沒有E級土地');
     ls.forEach(t=>{lv[t.id]=1;landMod[t.id]=Math.max(.25,(landMod[t.id]||1)*.5);});
     log(`${pn(i)} 的 ${ls.map(t=>t.name).join('、')} 升為 D 級，過路費減半`);});
   add('隨機一地區土地全部升一級',i=>{
     const rs=[...new Set(lands(i).map(t=>t.region))];if(!rs.length)return log('沒有土地');
-    const r=rnd(rs);lands(i).filter(t=>t.region===r&&(lv[t.id]||0)<5).forEach(t=>{lv[t.id]=(lv[t.id]||0)+1;});log(`${RN(r)}的土地全部升一級`);});
+    const r=rnd(rs);if(RULES.invest){lands(i).filter(t=>t.region===r&&invRoom(t.id)>0).forEach(t=>freeInvest(t.id,0.5,i));return;}lands(i).filter(t=>t.region===r&&(lv[t.id]||0)<5).forEach(t=>{lv[t.id]=(lv[t.id]||0)+1;});log(`${RN(r)}的土地全部升一級`);});
   add('傳送至任一寶石格',i=>pickTile('傳送到哪個寶石格？',T.filter(t=>t.type==='gem'),id=>teleport(i,id)));
   add('指定獲得某區股票10張',i=>pickR('獲得哪一區股票 10 張？',r=>addSt(i,r,10)));
   add('指定獲得某區股票20張',i=>pickR('獲得哪一區股票 20 張？',r=>addSt(i,r,20)));
@@ -474,8 +538,8 @@ function mfxPlay(){
 }
 
 /* ---------- 玩家間交易：輪到的玩家向另一位玩家提出「地＋現金」換對方一塊地 ---------- */
-const landTxt=id=>`${MAP.LEVELS[lv[id]||0]}級${T[id].name}`;
-const landDet=id=>`<b style="color:${LVC[lv[id]||0]}">${MAP.LEVELS[lv[id]||0]}</b> ${T[id].name}（地價 ${money(T[id].price)}，過路費 ${money(tollOf(T[id]))}）`;
+const landTxt=id=>RULES.invest?T[id].name:`${MAP.LEVELS[lv[id]||0]}級${T[id].name}`;
+const landDet=id=>RULES.invest?`${T[id].name}（地價 ${money(T[id].price)}，增資 ${money(inv[id]||0)}，過路費 ${money(tollOf(T[id]))}）`:`<b style="color:${LVC[lv[id]||0]}">${MAP.LEVELS[lv[id]||0]}</b> ${T[id].name}（地價 ${money(T[id].price)}，過路費 ${money(tollOf(T[id]))}）`;
 const offerTxt=o=>`${o.give>=0?landTxt(o.give):''}${o.give>=0&&o.cash>0?' ＋ ':''}${o.cash>0?money(o.cash):''} 換 ${landTxt(o.want)}`;
 const canOffer=()=>!offer&&!need&&!ask&&!alloc&&!extraOn&&(phase==='roll'||phase==='act')&&offerN<3;   // 每回合最多提出 3 次，同時只能有一筆
 function offerMake(to,want,give,cash){
@@ -548,7 +612,7 @@ function monoSync(){
     if(prev>=0){bump(r,1/1.2-1);log(`${RN(r)} 失去獨佔，股價與過路費加成消失`);}
     if(o>=0){
       bump(r,0.2);let up=false;
-      if(!monoLvDone[r]){monoLvDone[r]=true;T.filter(t=>t.type==='land'&&t.region===r).forEach(t=>{if((lv[t.id]||0)<5){lv[t.id]=(lv[t.id]||0)+1;up=true;}});}
+      if(!RULES.invest&&!monoLvDone[r]){monoLvDone[r]=true;T.filter(t=>t.type==='land'&&t.region===r).forEach(t=>{if((lv[t.id]||0)<5){lv[t.id]=(lv[t.id]||0)+1;up=true;}});}
       log(`${pn(o)} 集滿${RN(r)}四塊土地，獨佔！${RN(r)}股價 +20%、過路費 +20%${up?'、四塊地各升一級':''}`);
     }
   });
@@ -582,6 +646,7 @@ const RULE_DEFS=[
   {k:'tax',grp:'土地',name:'土地稅與彩池',desc:'每輪結束，依各人土地過路費合計的 3% 課稅，進入彩池。'},
   {k:'aid',grp:'土地',name:'扶貧計畫',need:'tax',desc:'每輪結束，依各人土地過路費合計的 3% 課稅，進入扶貧基金（與彩池寶箱同時開啟時，兩邊各課 3%）；每過 10 回合，基金全數發放給當下總資產最低的玩家（同額並列則平分）。需先開啟「土地稅與彩池」。'},
   {k:'chest',grp:'土地',name:'彩池寶箱',need:'tax',desc:'彩池以寶箱出現在隨機空格；經過寶箱可領彩池的 30%、停在寶箱上可領 80%（剩下的留在彩池）。任一種領取後，寶箱立刻換位置。若是停留於該格，除該格所在地區外，其餘地區股價 +10%。需先開啟「土地稅與彩池」。'},
+  {k:'invest',grp:'土地',name:'增資',desc:'取代「升級」：移除 E～S 等級制，改成自選一塊自己的地、投入任意金額增資（每塊地累積上限 99,999）。過路費＝基本過路費×（1＋累積增資÷地價）；所屬區股價漲幅＝1.5%×（增資金額÷地價的一半），單次最多 +15%。每回合限一次、一塊地，時機同原本升級（停在自己的地、起點，或股票格且沒買賣股票）；本回合剛買下土地（或併購）就不能增資。金額不限現金，不夠時沿用升級的流程先賣股票湊錢。併購改成：max(地價, 過路費)×5，不限等級。獨佔區只剩股價與過路費 +20%，不再升級；等級類命運牌改成免費增資／減資。'},
   {k:'casino',grp:'娛樂',name:'賭場',desc:'非自己回合的玩家可隨時開啟賭場，玩三顆骰子的骰寶（大小、單一數字、總和、組合、雙骰、圍骰）打發等待時間。所有在賭場內的人共用同一桌：下注 15 秒、開骰結算。下注現金立刻暫押，中獎拿回本金＋賠率；輪到自己的回合時賭場強制關閉，尚未開骰的賭注全額退回。每局最多押 10,000，下注後至少保留 1,000 現金。'},
   {k:'skull',grp:'事件',name:'骷髏',desc:'骷髏出現在隨機空格；停在那格，該格所在地區股價 −20%，之後骷髏換到別格。白格（起點、股市、黃寶石，不屬於任何地區）沒有效果，只會換位置。'},
 ];
@@ -982,7 +1047,7 @@ function tileSvg(t){
   const x=cx(t)-W/2,y=cy(t)-H/2;
   let fill='#e6e6e6',sub='',sub2='',icon='',badge='',mark='';
   if(t.type==='land'){fill=MAP.REGIONS[t.region].color;const ow=owner[t.id]!==undefined;sub=ow?RN(t.region):`${RN(t.region)}｜地價 ${money(t.price)}`;const zz=ow&&resting(owner[t.id]);sub2=ow&&!zz?money(tollOf(t)):'';if(zz)mark=`<text class="rz" x="${cx(t)}" y="${y+71}" font-size="24" font-weight="800" fill="#4b2fa3" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle" style="pointer-events:none">休</text>`;
-    badge=(l=>`<rect x="${x+4}" y="${y+4}" width="22" height="19" rx="5" fill="${LVC[l]}" stroke="#fff" stroke-width="1.5"/><text x="${x+15}" y="${y+18}" font-size="14" font-weight="800" fill="${l===3?'#222':'#fff'}" text-anchor="middle">${MAP.LEVELS[l]}</text>`)(lv[t.id]||0);}
+    badge=RULES.invest?invBadge(x,y,inv[t.id]||0):(l=>`<rect x="${x+4}" y="${y+4}" width="22" height="19" rx="5" fill="${LVC[l]}" stroke="#fff" stroke-width="1.5"/><text x="${x+15}" y="${y+18}" font-size="14" font-weight="800" fill="${l===3?'#222':'#fff'}" text-anchor="middle">${MAP.LEVELS[l]}</text>`)(lv[t.id]||0);}
   if(t.type==='gem'){fill=MAP.GEMS[t.gem].color;sub=t.region?RN(t.region):'特殊';icon='💎';}
   if(t.type==='stock'){fill='#d4dae2';icon='📈';sub='可交易股票';}
   if(t.type==='start'){fill='#fff';icon='🏁';}
@@ -1168,18 +1233,21 @@ function render(){
   else{
     const own=t.type==='land'?owner[t.id]:undefined,LV=MAP.LEVELS;
     if(t.type==='land'&&own===undefined)act+=`<button class="big" onclick="buyLand()">買地 ${money(t.price)}</button>`;
+    else if(t.type==='land'&&own===turn&&RULES.invest){act+=investAct(t);}
     else if(t.type==='land'&&own===turn){
       const l=lv[t.id]||0;
       act+=l>=5?(()=>{const ls=lands(turn).filter(x=>(lv[x.id]||0)<5&&x.id!==justBought&&!upIds.includes(x.id));return upFull()?'<div>S 級地：本回合已升級兩塊地</div>':ls.length?`<div class="hint">自己的 S 級地：可選擇兩塊持有的地各升級一級（還可升級 ${upCap()-upUsed} 塊）</div>`+ls.map(x=>`<button onclick="upgradeAt(${x.id})">${x.name} ${LV[lv[x.id]||0]}→${LV[(lv[x.id]||0)+1]} ${money(upOf(x))}</button>`).join(''):'<div>已是最高級 S（商業區），沒有其他可升級的土地</div>';})():justBought===t.id?'<div>剛買下，下次再踩到才能升級</div>':upFull()?'<div>本回合已升級過</div>':`<button class="big" onclick="upgradeAt(${t.id})">升級 ${LV[l]}→${LV[l+1]}（${MAP.LEVEL_NAMES[l+1]}）${money(upOf(t))}</button>`;
-    }else if(t.type==='land')act+=(lv[t.id]||0)>MAP.BUYOUT_MAX_LV?`<div>此地為 ${LV[lv[t.id]||0]} 級，只有 E 級土地可被強制併購</div>`:`<button class="big" onclick="buyout()">強制併購 ${money(MAP.BUYOUT_MULT*t.price)}</button><div style="font-size:12px">原價×${MAP.BUYOUT_MULT}，付給${pn(own)}（僅限 E 級）</div>`;
+    }else if(t.type==='land')act+=(!RULES.invest&&(lv[t.id]||0)>MAP.BUYOUT_MAX_LV)?`<div>此地為 ${LV[lv[t.id]||0]} 級，只有 E 級土地可被強制併購</div>`:`<button class="big" onclick="buyout()">強制併購 ${money(buyoutCost(t))}</button><div style="font-size:12px">${RULES.invest?`max(地價 ${money(t.price)}，過路費 ${money(tollOf(t))})×${MAP.BUYOUT_MULT}，付給${pn(own)}（不限等級）`:`原價×${MAP.BUYOUT_MULT}，付給${pn(own)}（僅限 E 級）`}</div>`;
     if(t.type==='fate'&&/^🔮/.test(lastCard))act+=`<div>${lastCard}</div>`;
     if(t.type==='gem')act+=flipUsed?`<div>本回合已翻牌${lastCard?'：'+lastCard:''}</div>`:mustFlip()?'<div class="hint">請先翻牌，翻完才能結束回合</div>':'';
     if(t.type==='lotto')act+=lottoUsed?'<div>本回合已購買樂透</div>':!lottoFree().length?'<div>號碼已全部被選走</div>':LSKIP===landSeq?'<button onclick="LSKIP=-1;render()">🎟️ 選樂透號碼</button>':'<div class="hint">請在地圖上選樂透號碼（或按「不買了」）</div>';
-    if(t.type==='start'){
+    if(t.type==='start'&&RULES.invest)act+=investAct(t);
+    if(t.type==='start'&&!RULES.invest){
       const ls=lands(turn).filter(x=>(lv[x.id]||0)<5);
       act+=upFull()?'<div>本回合已升級過</div>':ls.length?'<div>起點：可升級一塊地</div>'+ls.map(x=>`<button onclick="upgradeAt(${x.id})">${x.name} ${LV[lv[x.id]||0]}→${LV[(lv[x.id]||0)+1]} ${money(upOf(x))}</button>`).join(''):'<div>沒有可升級的土地</div>';
     }
-    if(t.type==='stock'){
+    if(t.type==='stock'&&RULES.invest)act+=investAct(t);
+    if(t.type==='stock'&&!RULES.invest){
       const ls=lands(turn).filter(x=>(lv[x.id]||0)<5&&x.id!==justBought);
       act+=upUsed?'<div>本回合已升級過（本次不能買賣股票）</div>':!noTrade()?'<div>已買賣股票，本次不能升級土地</div>':ls.length?'<div class="hint">不買賣股票時，可改為升級一處土地（升級後本次不能買賣股票）</div>'+ls.map(x=>`<button onclick="upgradeAt(${x.id})">${x.name} ${LV[lv[x.id]||0]}→${LV[(lv[x.id]||0)+1]} ${money(upOf(x))}</button>`).join(''):'';
     }
@@ -1192,7 +1260,7 @@ function render(){
   const rl=ROLL_UNTIL-Date.now(),dz=rl>0?`<span class="dz" id="dz" style="animation-delay:-${((1500-rl)/1000).toFixed(2)}s">${DICE_FACES[Math.random()*6|0]}</span>`:'';
   const head=`<div class="box">輪到：<b style="color:${C[turn]}">${pnA(turn)}</b>　<span class="dice">🎲 ${dice||'-'}</span>${dz}<br>${act}</div>`;
   const gemTxt=q=>MAP.GEM_KEYS.map(k=>`<span style="color:${q.gems[k]?MAP.GEMS[k].color:'#999'};font-weight:${q.gems[k]?700:400}">◆${MAP.GEMS[k].name}</span>`).join(' ')+(q.shield?` 🛡×${q.shield}`:'');
-  const pls=P.map((q,i)=>{const A=assets(i),hi=A>=winA();return `<div class="box pl${i===turn?' on':''}" style="border-left-color:${C[i]};${q.alive?'':'opacity:.45'}"><img class="pp" src="${picUrl(i)}" alt="${MAP.PIC_NAMES[PIC[i]]||''}"><b>${pnA(i)}</b>${i===ME?'（你）':''}${q.alive?'':'（出局）'}　Lv.${q.level}｜${nm(q.pos)}｜來向：${nm(q.prev)}<br>現金 ${money(q.cash)}｜總資產 ${hi?`<span style="background:#333;color:#ffd21f;font-weight:700;padding:0 5px;border-radius:4px">${money(A)}</span>`:money(A)}<br>${gemTxt(q)}<br>地：${lands(i).map(x=>x.name+'(<b style="color:'+LVC[lv[x.id]||0]+'">'+MAP.LEVELS[lv[x.id]||0]+'</b>)').join('、')||'無'}${RULES.tax?`<br>每輪土地稅預估 ${money(taxOf(i)+aidOf(i))}${RULES.aid?`（含扶貧 ${money(aidOf(i))}）`:''}`:''}${hi&&phase!=='over'&&i===turn?'<br><b style="color:#d9a900">已達 '+money(winA())+'，經過或停留起點即獲勝</b>':''}${tradeBtn(i)}</div>`}).join('');
+  const pls=P.map((q,i)=>{const A=assets(i),hi=A>=winA();return `<div class="box pl${i===turn?' on':''}" style="border-left-color:${C[i]};${q.alive?'':'opacity:.45'}"><img class="pp" src="${picUrl(i)}" alt="${MAP.PIC_NAMES[PIC[i]]||''}"><b>${pnA(i)}</b>${i===ME?'（你）':''}${q.alive?'':'（出局）'}　Lv.${q.level}｜${nm(q.pos)}｜來向：${nm(q.prev)}<br>現金 ${money(q.cash)}｜總資產 ${hi?`<span style="background:#333;color:#ffd21f;font-weight:700;padding:0 5px;border-radius:4px">${money(A)}</span>`:money(A)}<br>${gemTxt(q)}<br>地：${lands(i).map(landTag).join('、')||'無'}${RULES.tax?`<br>每輪土地稅預估 ${money(taxOf(i)+aidOf(i))}${RULES.aid?`（含扶貧 ${money(aidOf(i))}）`:''}`:''}${hi&&phase!=='over'&&i===turn?'<br><b style="color:#d9a900">已達 '+money(winA())+'，經過或停留起點即獲勝</b>':''}${tradeBtn(i)}</div>`}).join('');
   const stk=`<div class="box"><b>股市</b>${RULE_DEFS.filter(d=>RULES[d.k]).map(d=>` <span class="tag">${d.name}</span>`).join('')}　<span style="font-size:12px">股價走勢與各人持有數在右下角資訊區（可切換）；每區每人持股上限 ${MAXH} 股，單次買賣不限張數</span>`+
     (RULES.tax?`<div style="margin-top:4px">🧰 彩池 <b>${money(pot)}</b>（${!RULES.chest?'未開啟「彩池寶箱」，彩池只會累積':chest>=0?'寶箱在 <b>'+tileTag(chest)+'</b>'+(chestRegion(chest)?'（'+RN(chestRegion(chest))+'）':'')+'，經過可領 '+CHEST_PASS*100+'%、停下領 '+CHEST_STOP*100+'%，停下時'+(chestRegion(chest)?'除'+RN(chestRegion(chest))+'外':'')+'其餘地區股價 +'+CHEST_BOOST*100+'%':pot>0?'下一輪出現':'目前沒有彩池'}）</div>`:'')+
     (RULES.aid?`<div style="margin-top:4px">🤝 扶貧基金 <b>${money(aidPot||0)}</b>（每輪課土地過路費合計的 ${AID_RATE*100}%；第 ${Math.ceil(roundNo/AID_EVERY)*AID_EVERY} 輪結束時發給總資產最低的玩家）</div>`:'')+

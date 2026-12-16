@@ -32,6 +32,7 @@ function safeAct(fn, a, ex) {
     case 'buyLand': return buyLand();
     case 'buyout': return buyout();
     case 'upgradeAt': return int(a[0]) && T[a[0]] && upgradeAt(a[0]);
+    case 'investAt': return int(a[0]) && int(a[1]) && T[a[0]] && investAt(a[0], a[1]);
     case 'cardOk': return cardOk();
     case 'endTurn': return phase === 'act' && endTurn();
     case 'flipAt': return int(a[0]) && a[0] >= 0 && a[0] < 49 && flipAt(a[0]);
@@ -82,8 +83,10 @@ function aiStep() {
   const c = p.cash, own = t.type === 'land' ? owner[t.id] : undefined;
   const v2 = proV2(i), cc = v2 && PH.liq ? proLiquid(i) : c;   // 高階 AI：不留現金，缺錢時賣掉（已被自己拉抬過的）股票來付
   if (t.type === 'land' && own === undefined && (cc >= t.price + 3000 || proKeyLand(i, t))) return buyLand();
-  if (t.type === 'land' && own !== undefined && own !== i && (lv[t.id] || 0) <= MAP.BUYOUT_MAX_LV && (c >= MAP.BUYOUT_MULT * t.price + 15000 || (proX(i) && X3.bo && proBuyoutKey(i, t, cc)))) return buyout();
-  if (!upFull()) {
+  if (t.type === 'land' && own !== undefined && own !== i && (RULES.invest || (lv[t.id] || 0) <= MAP.BUYOUT_MAX_LV) && (c >= buyoutCost(t) + 15000 || (proX(i) && X3.bo && proBuyoutKey(i, t, cc)))) return buyout();
+  if (RULES.invest) {   // 增資規則：不升級，改選一塊地增資
+    if (!upFull() && aiInvest(i, t, own, v2 && t.type === 'stock' && proPlan(i).length > 0, v2)) return;
+  } else if (!upFull()) {
     const stockFirst = v2 && t.type === 'stock' && proPlan(i).length > 0;   // 在股市格有股票可做時，先買賣（買賣後本次就不能升級）
     const pool = t.type === 'start' || (t.type === 'stock' && noTrade() && !stockFirst) || onOwnS() ? lands(i) : t.type === 'land' && own === i && justBought !== t.id ? [t] : [];
     const ok = pool.filter((x) => (lv[x.id] || 0) < 5 && x.id !== justBought && !upIds.includes(x.id) && cc >= upOf(x) + (v2 ? proResv(i) : 5000));
@@ -173,7 +176,7 @@ function proWeight(i, path) {
     else if (t.type === 'land') {
       const o = owner[t.id];
       if (o === undefined) gain += p.cash >= t.price + 3000 ? 0.8 * t.price : 0;
-      else if (o === i) gain += (lv[t.id] || 0) < 5 && p.cash >= upOf(t) + 5000 ? 3000 : 800;
+      else if (o === i) gain += RULES.invest ? (p.cash >= 8000 ? 3000 : 800) : (lv[t.id] || 0) < 5 && p.cash >= upOf(t) + 5000 ? 3000 : 800;
       else if (!(p.shield > 0)) cost += tollOf(t);
     }
   });
@@ -388,6 +391,25 @@ function proSellPickV2(i) {               // 現金不足被迫賣股：賣掉�
   }
   return best;
 }
+// 增資規則下的 AI：挑「每 1 元增資能多收最多過路費」的地（加上自己持股的區域漲幅），投入約一半的可用現金（不超過地價），金額 < 1000 就不做
+function aiInvest(i, t, own, stockFirst, v2) {
+  const p = P[i];
+  let pool = t.type === 'start' || (t.type === 'stock' && noTrade() && !stockFirst) || (t.type === 'land' && own === i) ? lands(i) : [];
+  if (justBought >= 0) return false;   // 剛買下土地（或併購）的回合不能增資
+  pool = pool.filter((x) => invRoom(x.id) > 0 && !upIds.includes(x.id));
+  const budget = p.cash - (v2 ? proResv(i) : 5000);
+  if (!pool.length || budget < 1000) return false;
+  const score = (x) => {
+    const a = Math.min(10000, invRoom(x.id));
+    return (tollCalc(x, (inv[x.id] || 0) + a) - tollOf(x)) / a + (v2 ? 0.5 * p.st[x.region] * stock[x.region] * invPct(x, a) / a : 0);
+  };
+  const best = pool.slice().sort((x, y) => score(y) - score(x))[0];
+  const amt = Math.floor(Math.min(invRoom(best.id), budget * 0.5, best.price) / 100) * 100;
+  if (amt < 1000) return false;
+  const u = upUsed;
+  investAt(best.id, amt);
+  return upUsed > u;
+}
 function proUpPick(i, ok) {               // 升級順序：後期先升「殺手地」，其餘優先主力區、過路費最高的
   const home = homeOf(i, false), L = lands(i).sort((x, y) => tollOf(y) - tollOf(x));
   return ok.slice().sort((x, y) => (proStage(i) === 3 && L[0] ? (y.id === L[0].id) - (x.id === L[0].id) : 0) || ((y.region === home) - (x.region === home)) || tollOf(y) - tollOf(x))[0].id;
@@ -473,5 +495,5 @@ function proFit(i, pl) {
 function proBuyoutKey(i, t, cc) {
   const same = T.filter((x) => x.type === 'land' && x.region === t.region && x.id !== t.id);
   if (!same.every((x) => owner[x.id] === i)) return false;
-  return cc >= MAP.BUYOUT_MULT * t.price + 3000;
+  return cc >= buyoutCost(t) + 3000;
 }
