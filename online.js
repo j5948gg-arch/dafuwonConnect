@@ -87,18 +87,20 @@ function lobbyHtml() {
     const s = SEATS[i];
     if (!s) return `<div class="pcard empty"><div class="pimg">?</div><div class="pn">空位</div><div class="pt"></div></div>`;
     const col = MAP.PALETTE[s.color].c, tags = [i === HOST ? '👑 房主' : '', i === ME ? '你' : '', s.ai && !/^AI/.test(s.name) ? 'AI' : '', s.online ? '' : '離線'].filter(Boolean);
-    return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}">${lobWalk(s.pic)}<div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
+    return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}">${lobWalk(s.pic)}<div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pcn">棋子：${esc(MAP.PIC_NAMES[s.pic] || '')}</div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
   }).join('');
-  const pieces = `<div class="lobp"><div class="box"><b>玩家棋子</b><div class="pgrid">${pcards}</div></div></div>`;
+  const pieces = `<div class="lobp"><div class="box"><b>玩家棋子</b> <button onclick="toggleLobAnim()" title="只影響你自己的畫面">預覽：${LOB_ANIM ? '動態' : '靜態'}（點此切換）</button><div class="pgrid">${pcards}</div></div></div>`;
   // 左欄：房號、座位、選代表色與棋子、開始／離開；中欄：特殊規則；右欄：玩家棋子大圖（寬螢幕並排，不必往下捲才選得到角色；窄螢幕自動換行）
   return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${cashWinBox}${rulesBox}</div>${pieces}</div>`;
 }
 const NAME_OK = (n) => /^[\u4e00-\u9fff]{1,5}$/.test(n) || /^[A-Za-z0-9]{1,8}$/.test(n);   // 和伺服器同一條規則
 // 房間內的棋子預覽：有走路動畫的棋子播放走路（精靈圖，和遊戲裡同一份設定與位置算法）；沒有就顯示靜態圖
+let LOB_ANIM = !localStorage.wm_still;   // 房間內棋子預覽：動態（走路動畫）／靜態圖，只影響自己的畫面，會記住
+function toggleLobAnim() { LOB_ANIM = !LOB_ANIM; if (LOB_ANIM) localStorage.removeItem('wm_still'); else localStorage.wm_still = '1'; $('#lobby').innerHTML = lobbyHtml(); }
 function lobWalk(pic) {
   const W = MAP.WALK && MAP.WALK[pic], alt = MAP.PIC_NAMES[pic] || '';
   const still = `<img src="/img/p${pic}.png?v=${MAP.PIC_VER}" alt="${alt}">`;
-  if (!W || (typeof WALK_OFF !== 'undefined' && WALK_OFF)) return still;
+  if (!W || !LOB_ANIM || (typeof WALK_OFF !== 'undefined' && WALK_OFF)) return still;
   const sw = W.sw || W.w, sh = W.sh || W.h, ox = W.ox || 0, oy = W.oy || 0;
   const x0 = Math.min(0, ox), y0 = Math.min(0, oy), x1 = Math.max(sw, ox + W.w), y1 = Math.max(sh, oy + W.h), rows = Math.ceil(W.n / W.cols);
   return `<svg class="lobwk" data-pic="${pic}" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${alt}"><svg class="lwc" x="${ox}" y="${oy}" width="${W.w}" height="${W.h}" viewBox="0 0 ${W.w} ${W.h}"><image href="/img/w${pic}.png?v=${MAP.PIC_VER}" width="${W.cols * W.w}" height="${rows * W.h}"/></svg></svg>`;
