@@ -364,7 +364,8 @@
   const WALK = {};
   const setWalk = (o) => { for (const k of Object.keys(WALK)) delete WALK[k]; Object.assign(WALK, o || {}); };
   const PIC_NAMES = [];
-  const setPicCount = (n) => { PIC_NAMES.length = 0; for (let k = 0; k < n; k++) PIC_NAMES.push('棋子 ' + (k + 1)); };
+  const PIC_REAL = ['葉舒皇','陳柏翰','龍承昊','盧秀秀','賀姝圃','徐明娟','路常樂','虞美凌','賴涔凝','洪瑞芯','朴始賢','俞祥璿','羅晟原','王以太','王椽季','魏菱瀅','張桓恆','李婕茹','華城武','嚴清寬','洪千惠','習海禾','汪芯惠','譚甯詠','黃琇絢','袁楷泰','陳柏楊','林嫣薇','葉惠美','魏玥霞','沈瑀彤','邱浩倫','黎子瑄','倪永孝','劉筱恩','陌桑織'];   // 棋子本名（依圖片順序）；玩家 ID 選「(無)」時沿用；超出清單的棋子顯示「棋子 N」
+  const setPicCount = (n) => { PIC_NAMES.length = 0; for (let k = 0; k < n; k++) PIC_NAMES.push(PIC_REAL[k] || '棋子 ' + (k + 1)); };
   setPicCount(36);
   const PALETTE = [{ n: '紅', c: '#e74c3c' }, { n: '藍', c: '#3498db' }, { n: '綠', c: '#2ecc71' }, { n: '黃', c: '#e6a800' },
     { n: '紫', c: '#8e44ad' }, { n: '粉', c: '#ff7eb6' }, { n: '橘', c: '#f26d1b' }, { n: '棕', c: '#8d5524' }]; // 玩家代表色（房間內不可重複）

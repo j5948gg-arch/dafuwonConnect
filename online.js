@@ -46,7 +46,9 @@ function connect() {
 }
 function lobbyHtml() {
   if (!ROOM) {
-    return `<div class="box"><b>輸入你的 ID</b><br><input type="text" id="nm" maxlength="10" placeholder="ID（最多 10 字）" value="${localStorage.wm_name || ''}">
+    return `<div class="box"><b>輸入你的 ID</b><br><input type="text" id="nm" maxlength="8" placeholder="5 個中文字，或 8 個英數字" value="${localStorage.wm_none ? '' : (localStorage.wm_name || '')}" ${localStorage.wm_none ? 'disabled' : ''}>
+      <label style="white-space:nowrap"><input type="checkbox" id="nmNone" ${localStorage.wm_none ? 'checked' : ''} onchange="$('#nm').disabled=this.checked"> (無)</label>
+      <div style="font-size:12px;margin-top:3px">ID 限 5 個中文字，或 8 個英文字母／數字。選「(無)」就沿用你所選棋子的名稱。</div>
       <div style="margin-top:8px"><button class="big" onclick="mk('create')">開房間</button></div>
       <hr><input type="text" id="cd" maxlength="4" size="6" placeholder="房號"> <button onclick="mk('join')">加入房間</button></div>`;
   }
@@ -70,28 +72,51 @@ function lobbyHtml() {
   const curMap = (MAP.LIST.find((d) => d.id === MAP.id) || {}).name || '';
   const mapBox = `<details class="box" ${MAP_OPEN ? 'open' : ''} ontoggle="MAP_OPEN=this.open"><summary style="cursor:pointer"><b>地圖：${curMap}</b>${isHost ? '（房主選擇；點此展開／收起）' : '（由房主決定；點此展開查看）'}</summary>`
     + MAP.LIST.map((d) => `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:4px"><input type="radio" name="mp" ${MAP.id === d.id ? 'checked' : ''} ${isHost ? '' : 'disabled'} onchange="tx({t:'map',id:'${d.id}'})"> <span style="flex:1;min-width:0"><b>${d.name}</b><div style="font-size:12px">${d.desc}</div></span>${mapShape(d)}</label>`).join('') + `</details>`;
-  const winBox = `<div class="box"><b>獲勝條件</b>${isHost ? '（房主決定）' : '（由房主決定）'}<div style="font-size:12px;margin:2px 0 4px">經過或停在起點時，總資產達到下列數額即獲勝</div><select ${isHost ? '' : 'disabled'} onchange="setRule('win',+this.value)">${WIN_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.win || WIN_CHOICES[0]) === v ? 'selected' : ''}>${v.toLocaleString()}${v === WIN_CHOICES[0] ? '（預設）' : ''}</option>`).join('')}</select></div>`;
-  const cashBox = `<div class="box"><b>起始金額</b>${isHost ? '（房主決定）' : '（由房主決定）'}<div style="font-size:12px;margin:2px 0 4px">每位玩家開局的現金</div><select ${isHost ? '' : 'disabled'} onchange="setRule('cash',+this.value)">${CASH_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.cash || START_CASH) === v ? 'selected' : ''}>${v.toLocaleString()}${v === START_CASH ? '（預設）' : ''}</option>`).join('')}</select></div>`;
-  const rulesBox = `<div class="box"><b>特殊規則</b>${isHost ? '（房主可勾選；每一項都獨立，可任意組合）' : '（由房主決定）'}`
+  const winSel = `<select ${isHost ? '' : 'disabled'} onchange="setRule('win',+this.value)">${WIN_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.win || WIN_CHOICES[0]) === v ? 'selected' : ''}>${v.toLocaleString()}${v === WIN_CHOICES[0] ? '（預設）' : ''}</option>`).join('')}</select>`;
+  const cashSel = `<select ${isHost ? '' : 'disabled'} onchange="setRule('cash',+this.value)">${CASH_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.cash || START_CASH) === v ? 'selected' : ''}>${v.toLocaleString()}${v === START_CASH ? '（預設）' : ''}</option>`).join('')}</select>`;
+  const cashWinBox = `<div class="box"><div style="display:flex;gap:16px;flex-wrap:wrap"><label><b>起始金額</b><br>${cashSel}</label><label><b>獲勝條件</b><br>${winSel}</label></div><div style="font-size:12px;margin-top:4px">${isHost ? '房主決定' : '由房主決定'}。起始金額＝每位玩家開局的現金；獲勝＝經過或停在起點時，總資產達到該數額。</div></div>`;
+  const nRules = RULE_DEFS.filter((d) => LRULES[d.k]).length;
+  const rulesBox = `<details class="box" ${RULES_OPEN ? 'open' : ''} ontoggle="RULES_OPEN=this.open"><summary style="cursor:pointer"><b>特殊規則</b>（已開啟 ${nRules} 項）${isHost ? '（房主可勾選；點此展開／收起）' : '（由房主決定；點此展開查看）'}</summary>`
     + [...new Set(RULE_DEFS.map((d) => d.grp))].map((g) => `<div style="margin-top:6px;font-weight:700;font-size:12px;opacity:.7">${g}</div>`
       + RULE_DEFS.filter((d) => d.grp === g).map((d) => {
         const dis = !isHost || (d.need && !LRULES[d.need]);
         return `<label><input type="checkbox" ${LRULES[d.k] ? 'checked' : ''} ${dis ? 'disabled' : ''} onchange="setRule('${d.k}',this.checked)"> <b>${d.name}</b></label><div style="font-size:12px;margin:0 0 4px 22px">${d.desc}</div>`;
-      }).join('')).join('') + `</div>`;
+      }).join('')).join('') + `</details>`;
   // 最右欄：四個座位的棋子大圖（自己與其他玩家都看得到；空位顯示問號），隨玩家換棋子／換色即時更新
   const pcards = [0, 1, 2, 3].map((i) => {
     const s = SEATS[i];
     if (!s) return `<div class="pcard empty"><div class="pimg">?</div><div class="pn">空位</div><div class="pt"></div></div>`;
     const col = MAP.PALETTE[s.color].c, tags = [i === HOST ? '👑 房主' : '', i === ME ? '你' : '', s.ai && !/^AI/.test(s.name) ? 'AI' : '', s.online ? '' : '離線'].filter(Boolean);
-    return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}"><img src="/img/p${s.pic}.png?v=${MAP.PIC_VER}" alt="${MAP.PIC_NAMES[s.pic] || ''}"><div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
+    return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}">${lobWalk(s.pic)}<div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
   }).join('');
   const pieces = `<div class="lobp"><div class="box"><b>玩家棋子</b><div class="pgrid">${pcards}</div></div></div>`;
   // 左欄：房號、座位、選代表色與棋子、開始／離開；中欄：特殊規則；右欄：玩家棋子大圖（寬螢幕並排，不必往下捲才選得到角色；窄螢幕自動換行）
-  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${cashBox}${winBox}${rulesBox}</div>${pieces}</div>`;
+  return `<div class="lobwrap"><div class="lobl"><div class="box">房號<div class="code">${ROOM}</div><div style="font-size:12px">把房號給朋友，他們輸入 ID 與房號即可加入</div></div>${rows}${cpick}${picker}<div class="box">${ctl}</div><button onclick="tx({t:'leave'})">離開房間</button></div><div class="lobr">${mapBox}${cashWinBox}${rulesBox}</div>${pieces}</div>`;
 }
+const NAME_OK = (n) => /^[\u4e00-\u9fff]{1,5}$/.test(n) || /^[A-Za-z0-9]{1,8}$/.test(n);   // 和伺服器同一條規則
+// 房間內的棋子預覽：有走路動畫的棋子播放走路（精靈圖，和遊戲裡同一份設定與位置算法）；沒有就顯示靜態圖
+function lobWalk(pic) {
+  const W = MAP.WALK && MAP.WALK[pic], alt = MAP.PIC_NAMES[pic] || '';
+  const still = `<img src="/img/p${pic}.png?v=${MAP.PIC_VER}" alt="${alt}">`;
+  if (!W || (typeof WALK_OFF !== 'undefined' && WALK_OFF)) return still;
+  const sw = W.sw || W.w, sh = W.sh || W.h, ox = W.ox || 0, oy = W.oy || 0;
+  const x0 = Math.min(0, ox), y0 = Math.min(0, oy), x1 = Math.max(sw, ox + W.w), y1 = Math.max(sh, oy + W.h), rows = Math.ceil(W.n / W.cols);
+  return `<svg class="lobwk" data-pic="${pic}" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${alt}"><svg class="lwc" x="${ox}" y="${oy}" width="${W.w}" height="${W.h}" viewBox="0 0 ${W.w} ${W.h}"><image href="/img/w${pic}.png?v=${MAP.PIC_VER}" width="${W.cols * W.w}" height="${rows * W.h}"/></svg></svg>`;
+}
+function lobWalkTick(now) {
+  document.querySelectorAll('.lobwk').forEach((el) => {
+    const W = MAP.WALK && MAP.WALK[+el.dataset.pic]; if (!W) return;
+    const f = Math.floor(now * W.fps / 1000) % W.n, c = el.firstElementChild;
+    if (el._f !== f) { el._f = f; c.setAttribute('viewBox', `${f % W.cols * W.w} ${Math.floor(f / W.cols) * W.h} ${W.w} ${W.h}`); }
+  });
+  requestAnimationFrame(lobWalkTick);
+}
+requestAnimationFrame(lobWalkTick);
 function mk(t) {
-  const name = $('#nm').value.trim(); if (!name) return alert('請輸入 ID');
-  localStorage.wm_name = name;
+  const none = $('#nmNone').checked, name = none ? '' : $('#nm').value.trim();
+  if (!none && !name) return alert('請輸入 ID，或勾選「(無)」');
+  if (!none && !NAME_OK(name)) return alert('ID 只能是 1～5 個中文字，或 1～8 個英文字母／數字（也可以選「(無)」沿用棋子名稱）');
+  if (none) localStorage.wm_none = '1'; else { localStorage.removeItem('wm_none'); localStorage.wm_name = name; }
   tx({ t, name, code: t === 'join' ? $('#cd').value : undefined });
 }
 function toast(msg) {
@@ -136,7 +161,7 @@ function view() {
 setInterval(() => { if (typeof auc !== 'undefined' && auc) aucTimer(); casinoTimer(); }, 200);
 connect();
 
-let MAP_OPEN = false;   // 大廳的地圖選項平常收起，自己展開後重畫也保持展開（只影響自己的畫面）
+let RULES_OPEN = false, MAP_OPEN = false;   // 大廳的地圖選項平常收起，自己展開後重畫也保持展開（只影響自己的畫面）
 
 // 大廳選地圖時的小地圖形狀預覽（只畫格子位置，不含文字）
 function mapShape(d) {

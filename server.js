@@ -51,6 +51,14 @@ function newEngine(mapId) {
 }
 const ev = (r, code) => vm.runInContext(code, r.ctx);
 // 可選地圖清單（直接從 map.js 讀，新增地圖不必改這裡）
+// 棋子本名（讀 map.js 的 PIC_NAMES，和瀏覽器同一份）；玩家 ID 選「(無)」時，名字就是目前選的棋子名稱
+let PICNAMES = null;
+function picName(k) {
+  if (!PICNAMES) { const c = vm.createContext({}); vm.runInContext('var window=this;', c); vm.runInContext(rd('map.js'), c); PICNAMES = JSON.parse(vm.runInContext('JSON.stringify(MAP.PIC_NAMES)', c)); }
+  return PICNAMES[k] || '棋子 ' + (k + 1);
+}
+// ID 規則：1～5 個中文字，或 1～8 個英文字母／數字（空字串＝選「(無)」，沿用棋子名稱）
+const validName = (n) => /^[\u4e00-\u9fff]{1,5}$/.test(n) || /^[A-Za-z0-9]{1,8}$/.test(n);
 function mapList() {
   const c = vm.createContext({}); vm.runInContext('var window=this;', c); vm.runInContext(rd('map.js'), c);
   return JSON.parse(vm.runInContext('JSON.stringify(MAP.LIST)', c));
@@ -143,8 +151,8 @@ function handle(ws, m) {
   }
   if (m.t === 'create' || m.t === 'join') {
     if (ws.room) return;
-    const name = String(m.name || '').trim().slice(0, 10);
-    if (!name) return err('請輸入 ID');
+    const nm = String(m.name || '').trim();   // '' ＝ 選「(無)」
+    if (nm && !validName(nm)) return err('ID 只能是 1～5 個中文字，或 1～8 個英文字母／數字（也可以選「(無)」沿用棋子名稱）');
     let r;
     if (m.t === 'create') {
       let code; do { code = String(1000 + (Math.random() * 9000 | 0)); } while (rooms[code]);
@@ -154,9 +162,9 @@ function handle(ws, m) {
       if (!r) return err('找不到房間');
       if (r.started) return err('遊戲已經開始');
       if (r.seats.length >= 4) return err('房間已滿');
-      if (r.seats.some((s) => s.name === name)) return err('這個 ID 已有人使用，請換一個');
+      if (nm && r.seats.some((s) => s.name === nm)) return err('這個 ID 已有人使用，請換一個');
     }
-    const s = { name, ai: false, token: tok, ws, off: 0, pic: freePic(r), color: freeColor(r) };
+    const pic0 = freePic(r), s = { name: nm || picName(pic0), nm, ai: false, token: tok, ws, off: 0, pic: pic0, color: freeColor(r) };
     if (m.t === 'create') r.host = s;
     r.seats.push(s); byToken[tok] = r.code; ws.room = r; ws.me = s;
     return broadcast(r);
@@ -172,7 +180,7 @@ function handle(ws, m) {
       if (r.started) return;
       if (!Number.isInteger(k) || k < 0 || k >= picCount()) return;
       if (r.seats.some((x) => x !== me && x.pic === k)) return err('這個棋子已被其他玩家選走了');
-      me.pic = k; break;
+      me.pic = k; if (!me.nm && !me.ai) me.name = picName(k); break;   // 選「(無)」的玩家，名字跟著棋子走
     }
     case 'color': {
       const k = m.i;
