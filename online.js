@@ -86,7 +86,7 @@ function lobbyHtml() {
   const pcards = [0, 1, 2, 3].map((i) => {
     const s = SEATS[i];
     if (!s) return `<div class="pcard empty"><div class="pimg">?</div><div class="pn">空位</div><div class="pt"></div></div>`;
-    const col = MAP.PALETTE[s.color].c, tags = [i === HOST ? '👑 房主' : '', i === ME ? '你' : '', s.ai && !/^AI/.test(s.name) ? 'AI' : '', s.online ? '' : '離線'].filter(Boolean);
+    const col = MAP.PALETTE[s.color].c, tags = [i === HOST ? '👑 房主' : '', i === ME ? '你' : '', s.ai ? (s.pro ? '高階AI' : 'AI') : '', s.online ? '' : '離線'].filter(Boolean);
     return `<div class="pcard${i === ME ? ' me' : ''}" style="border-color:${col}">${lobWalk(s.pic)}<div class="pn"><span class="sw2" style="background:${col}"></span><b>${esc(s.name)}</b></div><div class="pcn">棋子：${esc(MAP.PIC_NAMES[s.pic] || '')}</div><div class="pt">${tags.map((t) => `<i>${t}</i>`).join('')}</div></div>`;
   }).join('');
   const pieces = `<div class="lobp"><div class="box"><b>玩家棋子</b> <button onclick="toggleLobAnim()" title="只影響你自己的畫面">預覽：${LOB_ANIM ? '動態' : '靜態'}（點此切換）</button><div class="pgrid">${pcards}</div></div></div>`;

@@ -66,7 +66,7 @@ function mapList() {
 
 function send(ws, o) { if (ws && ws.readyState === 1) ws.send(typeof o === 'string' ? o : JSON.stringify(o)); }
 function broadcast(r) {
-  const seats = r.seats.map((s) => ({ name: s.name, ai: s.ai, pic: s.pic, color: s.color, away: !!s.away, online: s.ai || !!s.ws }));
+  const seats = r.seats.map((s) => ({ name: s.name, ai: s.ai, pro: !!s.pro, pic: s.pic, color: s.color, away: !!s.away, online: s.ai || !!s.ws }));
   r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), pics: picCount(), walks: walkCfg(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
 }
 function notice(r, msg) { r.seats.forEach((s) => send(s.ws, { t: 'notice', msg })); }
@@ -113,9 +113,8 @@ function freeColor(r) {
   return 0;
 }
 function addAI(r, pro) {
-  const base = pro ? '高階AI-' : 'AI-';
-  let k = 1; while (r.seats.some((s) => s.name === base + k)) k++;
-  r.seats.push({ name: base + k, ai: true, pro: !!pro, token: null, ws: null, off: 0, pic: freePic(r), color: freeColor(r) });
+  const pic = freePic(r);   // AI 的名字直接用棋子名稱；高階 AI 在後面加「S」（棋子不會重複，所以名字也不會重複）
+  r.seats.push({ name: picName(pic) + (pro ? 'S' : ''), ai: true, pro: !!pro, token: null, ws: null, off: 0, pic, color: freeColor(r) });
 }
 function drop(ws) {
   const r = ws.room, s = ws.me; if (!r) return;

@@ -20,6 +20,7 @@ const SX=108,SY=94,W=100,H=80,PAD=10;
 const cx=t=>PAD+W/2+(t.x-MAP.B.x0)*SX, cy=t=>PAD+H/2+(MAP.B.y1-t.y)*SY;   // 座標 → 畫面位置（依地圖範圍置中）
 const T=MAP.TILES, RK=Object.keys(MAP.REGIONS), RN=r=>MAP.REGIONS[r].name, IM=MAP.IMPACT, $=s=>document.querySelector(s);
 const START_CASH=40000, CASH_CHOICES=[10000,20000,30000,40000], startCash=()=>CASH_CHOICES.includes(+RULES.cash)?+RULES.cash:START_CASH, MAXH=999, money=n=>n.toLocaleString('en-US');
+let TSKIP=-1;   // 股票買賣視窗：按「先不交易／完成交易」後，在這次停留（landSeq）內不再自動跳出（只影響自己的畫面）
 let P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,turn,phase,left,dice,rollSeq=0,first,choices,busy,logs,need,qty,np=2,force='0',lotto,lottoUsed=false,landSeq=0,LSEL=[],LSKIP=-1,LSEL_SEQ=-1,casino=null;   // lotto：樂透狀態；lottoUsed：本回合已買過；landSeq：每次停下 +1（用來判斷是不是新的一次停留）；LSEL／LSKIP／LSEL_SEQ 只存在自己的畫面（選號中的號碼、已按「不買了」）
 
 function reset(){
@@ -27,7 +28,7 @@ function reset(){
   P=Array.from({length:np},()=>({pos:0,prev:null,cash:startCash(),alive:true,gems:{},level:1,st:Object.fromEntries(RK.map(r=>[r,0]))}));
   owner={};lv={};inv={};mono={};monoLvDone={};winner=-1;chg=Object.fromEntries(RK.map(r=>[r,0]));stock=Object.fromEntries(RK.map(r=>[r,150+(Math.random()*151|0)]));
   qty=Object.fromEntries(RK.map(r=>[r,1]));sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
-  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;mfx=[];mfxSeq=0;
+  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;mfx=[];mfxSeq=0;
   logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;casino=casinoNew();render();
 }
 const nm=id=>id==null?'—':T[id].name;
@@ -514,7 +515,7 @@ function costTxt(r){
   const p=P[turn],q=Math.max(1,qty[r]|0),B=buyQuote(r,q),c=B.total,S=sellQuote(r,Math.min(q,p.st[r]));
   return `預購 ${q} 股：<b>${money(c)}</b>`+(RULES.imp?`（均價 ${B.avg}，買後股價約 +${(B.m*100).toFixed(1)}%）`:'')+(p.cash>=c?`（買後餘 ${money(p.cash-c)}）`:`<span style="color:#e04b4b">（現金差 ${money(c-p.cash)}）</span>`)+`｜賣出可得 ${money(S.net)}`+(RULES.imp&&p.st[r]?`（賣後股價約 −${(S.m*100).toFixed(1)}%）`:'');
 }
-function setQty(r,v){qty[r]=Math.max(1,Math.floor(+v||1));$('#c_'+r).innerHTML=costTxt(r);}
+function setQty(r,v){qty[r]=Math.max(1,Math.floor(+v||1));const e=$('#c_'+r);if(e)e.innerHTML=costTxt(r);const t=tradeParts(r),b=$('#tb_'+r),c=$('#ts_'+r);if(b)b.innerHTML=t.buy;if(c)c.innerHTML=t.sell;}
 
 function maxBuy(r){const p=P[turn];let q=Math.max(1,Math.min(MAXH-p.st[r],Math.floor(p.cash/stock[r])));while(q>1&&buyQuote(r,q).total>p.cash)q--;qty[r]=q;render();} // 目前現金買得起的最大張數（單次買賣沒有張數上限，只受現金與每區持股上限 MAXH 限制）
 
@@ -1208,6 +1209,49 @@ function aucModal(){
     <div style="font-size:12px;margin-top:6px;opacity:.8">每次加價 +${money(AUC_STEP)}，並重新倒數 ${AUC_MS/1000} 秒；倒數內沒人再加價，最後加價者得標。全程無人競標則由銀行以底價收購。</div>
   </div></div>`;
 }
+/* ---------- 股票買賣視窗（比照樂透：蓋在地圖上的獨立頁面） ----------
+   停在股市、經過起點、或獲得額外股市機會時自動跳出；每區一列：現價、漲跌、近期走勢、過路費倍率、持有數與市值、
+   數量（−／＋／快捷）、買入／賣出，以及預估花費。按「完成交易」收起；停在股市時收起後可從「📈 股票買賣」再開啟。 */
+const tradeCtx=()=>{const t=T[P[turn].pos];return (phase==='act'||(phase==='move'&&extraOn))&&!need&&((t.type==='stock'&&!upUsed)||extraOn);};
+const tradeShown=()=>tradeCtx()&&(ME<0||ME===turn)&&!cardShow&&!ask&&!alloc&&!auc&&!offer&&(extraOn||TSKIP!==landSeq);
+const tradeSkip=()=>{TSKIP=landSeq;render();};
+const tradeReopen=()=>{TSKIP=-1;render();};
+const qtyAdd=(r,d)=>{qty[r]=Math.max(1,(qty[r]|0)+d);render();};
+const qtySet=(r,v)=>{qty[r]=Math.max(1,v);render();};
+function tradeParts(r){   // 預估：買入花費／賣出所得（依目前數量）
+  const p=P[turn],q=Math.max(1,qty[r]|0),B=buyQuote(r,q),S=sellQuote(r,Math.min(q,p.st[r]));
+  const buy=`買 ${q} 股 <b>${money(B.total)}</b>`+(RULES.imp?`<span class="tgd">均價 ${B.avg}・買後約 +${(B.m*100).toFixed(1)}%</span>`:'')+(p.cash>=B.total?`<span class="tgd">買後餘 ${money(p.cash-B.total)}</span>`:`<span class="tbad">現金差 ${money(B.total-p.cash)}</span>`)+(p.st[r]+q>MAXH?`<span class="tbad">超過持股上限 ${MAXH}</span>`:'');
+  const sell=p.st[r]?`賣 ${Math.min(q,p.st[r])} 股 <b>${money(S.net)}</b>`+(RULES.imp?`<span class="tgd">均價 ${S.avg}・賣後約 −${(S.m*100).toFixed(1)}%</span>`:''):'<span class="tdim">沒有持股可賣</span>';
+  return{buy,sell};
+}
+function spark(r){   // 近 12 次的股價迷你折線
+  const a=(shist||[]).slice(-11).map(x=>x[r]).concat([stock[r]]);if(a.length<2)return '';
+  const w=64,h=22,lo=Math.min(...a),hi=Math.max(...a),X=i=>2+(w-4)*i/(a.length-1),Y=v=>hi===lo?h/2:h-3-(h-6)*(v-lo)/(hi-lo);
+  return `<svg class="spk" viewBox="0 0 ${w} ${h}"><polyline points="${a.map((v,i)=>X(i).toFixed(1)+','+Y(v).toFixed(1)).join(' ')}" fill="none" stroke="${RCOL[r]}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(a.length-1).toFixed(1)}" cy="${Y(a[a.length-1]).toFixed(1)}" r="2.5" fill="${RCOL[r]}"/></svg>`;
+}
+function tradeBox(){
+  if(!tradeShown())return '';
+  const p=P[turn],done=RK.filter(r=>traded[r]).length;
+  const ctx=extraOn?(phase==='move'?`🏁 經過起點（交易完繼續前進，還剩 ${left} 步）`:'🎁 額外股市買賣機會'):'📈 停在股市';
+  const rows=RK.map(r=>{
+    const h=p.st[r],q=Math.max(1,qty[r]|0),pt=tradeParts(r),lock=!!traded[r];
+    const head=`<div class="trh"><span class="sw" style="background:${RCOL[r]}"></span><b>${RN(r)}</b><span class="trp">${stock[r]}</span>${chgTxt(r)}${spark(r)}<span class="trm">過路費×${tollMulOf(r)}</span><span class="trhold">持有 <b>${h}</b> 股${h?`<small>（市值 ${money(h*stock[r])}）</small>`:''}</span></div>`;
+    if(lock)return `<div class="trow lock">${head}<div class="trv">🔒 ${RN(r)} 本次已交易，暫時關閉</div></div>`;
+    const chips=[1,10,50,99].map(v=>`<button class="${q===v?'on':''}" onclick="qtySet('${r}',${v})">${v}</button>`).join('');
+    return `<div class="trow">${head}
+      <div class="trc"><button onclick="qtyAdd('${r}',-10)">−10</button><button onclick="qtyAdd('${r}',-1)">−</button><input type="number" min="1" value="${q}" oninput="setQty('${r}',this.value)"><button onclick="qtyAdd('${r}',1)">＋</button><button onclick="qtyAdd('${r}',10)">＋10</button>${chips}<button onclick="maxBuy('${r}')">最大</button>
+        <span class="trgap"></span><button class="trbuy" onclick="trade('${r}',1)" ${h>=MAXH?'disabled':''}>買入</button><button class="trsell" onclick="trade('${r}',-1)" ${h?'':'disabled'}>賣出</button></div>
+      <div class="trv"><span id="tb_${r}">${pt.buy}</span><span id="ts_${r}">${pt.sell}</span></div></div>`;
+  }).join('');
+  const t=T[p.pos],lsUp=lands(turn).some(x=>(lv[x.id]||0)<5&&x.id!==justBought);
+  const note=!extraOn&&t.type==='stock'&&noTrade()&&lsUp&&!RULES.invest?'<div class="csub">不想買賣的話，按「先不交易」，可改為升級一處土地（升級後本次不能買賣股票）。</div>':'';
+  const label=extraOn?(phase==='move'?'完成交易，繼續前進':'完成交易'):(noTrade()?'先不交易':'完成交易');
+  return `<div class="cov"><div class="box tpop"><b>📈 股票買賣</b> <span class="tag">${ctx}</span>
+    <div class="csub">${pnA(turn)}｜現金 <b>${money(p.cash)}</b>｜總資產 ${money(assets(turn))}｜已交易 ${done}／${RK.length} 區</div>
+    <div class="csub" style="margin-top:0">每區每次只能交易一次（買或賣擇一）｜每區持股上限 ${MAXH} 股${RULES.imp?'｜價格衝擊：買越多越貴、賣越多跌越深':''}</div>
+    ${rows}${note}
+    <div style="margin-top:8px"><button class="big" onclick="${extraOn?'closeExtra()':'tradeSkip()'}">${label}</button></div></div></div>`;
+}
 function render(){
   const p=P[turn],t=T[p.pos];
   if(tradeUI&&(ME!==turn||!canOffer()))tradeUI=null;
@@ -1217,7 +1261,7 @@ function render(){
   if(choices)arrows=choices.map(to=>arrow(p.pos,to,true)).join('');
   else if(phase==='roll'){const o=MAP.options(p.pos,p.prev,true);if(o.length>1)arrows=o.map(to=>arrow(p.pos,to,false)).join('');}
   if(!$('#bd svg'))$('#bd').innerHTML=`<svg viewBox="0 0 ${VW} ${VH}"><g id="gl"></g><g id="gk"></g><g id="ga"></g></svg><div id="cb"></div>`;
-  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox();updateTokens();
+  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox()+tradeBox();updateTokens();
   if($('#cb .cov')){if(!FLIP_SHOWN){FLIP_SHOWN=true;$('#bd').scrollIntoView({behavior:'smooth',block:'start'});}}else FLIP_SHOWN=false;
 
   const trading=(phase==='act'||(phase==='move'&&extraOn))&&!need&&((t.type==='stock'&&!upUsed)||extraOn);
@@ -1251,7 +1295,7 @@ function render(){
       const ls=lands(turn).filter(x=>(lv[x.id]||0)<5&&x.id!==justBought);
       act+=upUsed?'<div>本回合已升級過（本次不能買賣股票）</div>':!noTrade()?'<div>已買賣股票，本次不能升級土地</div>':ls.length?'<div class="hint">不買賣股票時，可改為升級一處土地（升級後本次不能買賣股票）</div>'+ls.map(x=>`<button onclick="upgradeAt(${x.id})">${x.name} ${LV[lv[x.id]||0]}→${LV[(lv[x.id]||0)+1]} ${money(upOf(x))}</button>`).join(''):'';
     }
-    if(trading)act+='<div class="hint">可於下方交易股票</div>';
+    if(trading)act+=tradeShown()?'<div class="hint">請在地圖上的視窗買賣股票</div>':(ME<0||ME===turn)?'<button onclick="tradeReopen()">📈 股票買賣</button>':'';
     if(extraOn)act+='<button onclick="closeExtra()">結束股市交易</button>';
     act+=`<button onclick="endTurn()" ${mustFlip()?'disabled title="請先翻牌"':''}>結束回合</button>`;
   }
@@ -1265,8 +1309,7 @@ function render(){
     (RULES.tax?`<div style="margin-top:4px">🧰 彩池 <b>${money(pot)}</b>（${!RULES.chest?'未開啟「彩池寶箱」，彩池只會累積':chest>=0?'寶箱在 <b>'+tileTag(chest)+'</b>'+(chestRegion(chest)?'（'+RN(chestRegion(chest))+'）':'')+'，經過可領 '+CHEST_PASS*100+'%、停下領 '+CHEST_STOP*100+'%，停下時'+(chestRegion(chest)?'除'+RN(chestRegion(chest))+'外':'')+'其餘地區股價 +'+CHEST_BOOST*100+'%':pot>0?'下一輪出現':'目前沒有彩池'}）</div>`:'')+
     (RULES.aid?`<div style="margin-top:4px">🤝 扶貧基金 <b>${money(aidPot||0)}</b>（每輪課土地過路費合計的 ${AID_RATE*100}%；第 ${Math.ceil(roundNo/AID_EVERY)*AID_EVERY} 輪結束時發給總資產最低的玩家）</div>`:'')+
     (RULES.skull?`<div style="margin-top:4px">💀 骷髏${skull>=0?'在 <b>'+tileTag(skull)+'</b>'+(chestRegion(skull)?'（'+RN(chestRegion(skull))+'，停在那格該區股價 −'+SKULL_DROP*100+'%）':'（白格，沒有效果，只會換位置）'):'暫時沒有位置'}</div>`:'')+
-    (trading?'<hr>'+RK.map(r=>traded[r]?`<div>${RN(r)} 🔒 本次已交易，暫時關閉</div>`:`<div>${RN(r)} <span style="background:var(--accent);color:#222;font-weight:700;padding:1px 7px;border-radius:10px">持有 ${P[turn].st[r]}</span> <span style="font-size:12px">過路費×${tollMulOf(r)}</span> <input type="number" min="1" value="${qty[r]}" oninput="setQty('${r}',this.value)">
-      <button onclick="trade('${r}',1)">買</button><button onclick="trade('${r}',-1)">賣</button><button onclick="qty['${r}']=99;render()">99</button><button onclick="maxBuy('${r}')">最大</button><div style="font-size:12px" id="c_${r}">${costTxt(r)}</div></div>`).join('')+'<div style="font-size:12px">每區每次停留只能交易一次（買或賣擇一）</div>':'')+`</div>`;
+    (trading?'<div style="margin-top:4px;font-size:12px">📈 買賣股票改在地圖上的視窗進行（每區每次停留只能交易一次，買或賣擇一）</div>':'')+`</div>`;
   const ctl=`<div class="box">玩家數 <select onchange="np=+this.value;reset()">${[1,2,3,4].map(n=>`<option ${n===np?'selected':''}>${n}</option>`).join('')}</select>
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
