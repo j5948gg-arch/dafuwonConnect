@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大富翁 管理後台</title>
+<style>
+:root{--bg:#f4f2ec;--panel:#fff;--fg:#2b2a27;--mut:#77746b;--bd:#d9d5c9;--acc:#ff9f1a;--ok:#2aa86a;--bad:#d9453f;--warn:#c98a00;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1b19;--panel:#262522;--fg:#ecebe6;--mut:#a29f95;--bd:#3d3b36;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.5 -apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--fg)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--bd);border-radius:7px;padding:5px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--acc);color:#222;border-color:transparent;font-weight:700}
+button.dng{color:var(--bad)}
+button.on{background:var(--acc);color:#222;border-color:transparent;font-weight:700}
+input,select,textarea{background:var(--panel);border:1px solid var(--bd);border-radius:7px;padding:5px 8px;min-width:0}
+input[type=number]{width:84px}
+h3{margin:0 0 8px;font-size:15px}
+[hidden]{display:none!important}
+/* 登入 */
+#login{max-width:340px;margin:12vh auto;background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:24px}
+#login input{width:100%;margin:10px 0}
+.err{color:var(--bad);font-size:13px;min-height:20px}
+/* 主畫面 */
+#app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--bd)}
+header b{font-size:16px}header .sp{flex:1}
+.main{flex:1;display:grid;grid-template-columns:270px 1fr 300px;gap:12px;padding:12px;min-height:0}
+.col{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:12px;overflow:auto;min-height:0}
+/* 地圖清單 */
+.mi{border:1px solid var(--bd);border-radius:9px;padding:8px 10px;margin-bottom:8px;cursor:pointer}
+.mi.cur{border-color:var(--acc);box-shadow:0 0 0 2px rgba(255,159,26,.25)}
+.mi .t{display:flex;align-items:center;gap:6px}
+.mi .n{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;border:1px solid var(--bd);border-radius:10px;padding:0 7px;color:var(--mut);white-space:nowrap}
+.tag.busy{color:var(--warn);border-color:var(--warn)}
+.mi .d{font-size:12px;color:var(--mut);margin-top:2px}
+.sw{position:relative;width:38px;height:22px;flex:none}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw span{position:absolute;top:0;left:0;right:0;bottom:0;background:#b9b6ab;border-radius:22px;transition:.15s;cursor:pointer}
+.sw span:before{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--ok)}
+.sw input:checked+span:before{transform:translateX(16px)}
+/* 編輯區 */
+.fields{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
+.fields label{display:flex;gap:6px;align-items:center;color:var(--mut)}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
+.tools .sep{width:1px;height:22px;background:var(--bd);margin:0 4px}
+.cvwrap{overflow:auto;border:1px solid var(--bd);border-radius:10px;background:var(--bg);padding:4px}
+svg{display:block}
+.hint{color:var(--mut);font-size:12px;margin:6px 0}
+.banner{background:rgba(255,159,26,.15);border:1px solid var(--acc);border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px}
+/* 右欄 */
+.row{display:flex;gap:6px;align-items:center;margin:6px 0}.row>label{width:64px;color:var(--mut);flex:none}.row>input,.row>select{flex:1}
+ul.chk{margin:4px 0 0;padding-left:18px}ul.chk li{margin:2px 0}
+.e li{color:var(--bad)}.w li{color:var(--warn)}
+.okmsg{color:var(--ok);font-weight:700}
+.cnt{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin:6px 0}.cnt span.bad{color:var(--bad);font-weight:700}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:8px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:.2s;max-width:90vw;z-index:9}
+#toast.show{opacity:1}
+@media(max-width:1000px){.main{grid-template-columns:1fr;overflow:auto}.col{overflow:visible}}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <h3>🔐 管理後台登入</h3>
+  <div style="color:var(--mut);font-size:13px">請輸入管理密碼（環境變數 ADMIN_PASSWORD，或第一次啟動時印在伺服器畫面、存在 data/admin-password.txt）。</div>
+  <input id="pw" type="password" placeholder="密碼" autocomplete="current-password">
+  <div class="err" id="lerr"></div>
+  <button class="pri" id="lgo" style="width:100%">登入</button>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <b>🗺️ 大富翁 管理後台</b><span class="tag">地圖編輯器</span><span class="sp"></span>
+    <a href="/" target="_blank" style="color:var(--mut)">開啟遊戲 ↗</a>
+    <button id="logout">登出</button>
+  </header>
+  <div class="main">
+    <!-- 左：地圖清單 -->
+    <div class="col">
+      <h3>地圖清單</h3>
+      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="pri" id="bNew">＋ 新地圖</button>
+        <button id="bImp">匯入 JSON</button><input type="file" id="fImp" accept=".json,application/json" hidden>
+      </div>
+      <div id="list"></div>
+      <div class="hint">右側開關＝是否開放給玩家選。關閉的地圖不會出現在大廳，但進行中的遊戲不受影響。至少要保留一張開放。</div>
+    </div>
+    <!-- 中：編輯器 -->
+    <div class="col" id="edcol">
+      <div id="empty" class="hint" style="margin-top:40px;text-align:center">請從左邊選一張地圖，或按「＋ 新地圖」。</div>
+      <div id="ed" hidden>
+        <div class="banner" id="ro" hidden>這是<b>內建地圖</b>，不能直接修改。要改的話請按「複製成新地圖」，再編輯複製出來的那一張。<span id="triNote"></span></div>
+        <div class="fields">
+          <label>名稱 <input id="fName" maxlength="10" style="width:130px"></label>
+          <label>代號 <input id="fId" maxlength="24" style="width:150px" placeholder="小寫英文／數字／_"></label>
+          <label>說明 <input id="fDesc" maxlength="80" style="width:260px"></label>
+        </div>
+        <div class="tools" id="tools"></div>
+        <div class="tools">
+          <label style="color:var(--mut)">欄 <input type="number" id="gC" min="3" max="30"></label>
+          <label style="color:var(--mut)">列 <input type="number" id="gR" min="3" max="30"></label>
+          <span class="sep"></span>
+          <button id="bAuto" title="把上下左右緊貼的格子自動連起來">自動連接上下左右相鄰格</button>
+          <button id="bClr">清除所有連線</button>
+        </div>
+        <div class="cvwrap"><svg id="cv"></svg></div>
+        <div class="hint" id="toolHint"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button class="pri" id="bSave">💾 儲存地圖</button>
+          <button id="bClone">複製成新地圖</button>
+          <button id="bExp">匯出 JSON</button>
+          <span class="sp" style="flex:1"></span>
+          <button class="dng" id="bDel">刪除這張地圖</button>
+        </div>
+      </div>
+    </div>
+    <!-- 右：格子屬性＋檢查 -->
+    <div class="col">
+      <h3>選取的格子</h3>
+      <div id="insp" class="hint">還沒有選取格子。用「選取／移動」工具點一下格子。</div>
+      <hr style="border:0;border-top:1px solid var(--bd);margin:12px 0">
+      <h3>檢查</h3>
+      <div id="cnt" class="cnt"></div>
+      <div id="chk"></div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script src="/map.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const REG = MAP.REGIONS, GEMS = MAP.GEMS, RKEYS = Object.keys(REG), GKEYS = Object.keys(GEMS);
+const CELL = 68, PAD = 14, TS = 60;
+
+/* ---------- API ---------- */
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch (e) { /* 沒有內容 */ }
+  if (r.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error('login'); }
+  if (!r.ok) { const e = new Error(j.err || '發生錯誤'); e.data = j; throw e; }
+  return j;
+}
+let tmr; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tmr); tmr = setTimeout(() => t.classList.remove('show'), 2600); }
+
+/* ---------- 登入 ---------- */
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
+async function doLogin() {
+  $('#lerr').textContent = '';
+  try { await api('/admin/api/login', { password: $('#pw').value }); $('#pw').value = ''; await boot(); }
+  catch (e) { $('#lerr').textContent = e.message; }
+}
+$('#lgo').onclick = doLogin; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') doLogin(); };
+$('#logout').onclick = async () => { try { await api('/admin/api/logout', {}); } catch (e) { /* 已經登出 */ } showLogin(); };
+async function boot() {
+  try { await api('/admin/api/me'); } catch (e) { return; }
+  $('#login').hidden = true; $('#app').hidden = false;
+  await loadList();
+}
+
+/* ---------- 地圖清單 ---------- */
+let maps = [], busy = [], cur = null, dirty = false;
+async function loadList() {
+  const j = await api('/admin/api/maps'); maps = j.maps; busy = j.busy; renderList();
+}
+function renderList() {
+  $('#list').innerHTML = maps.map((m) => `<div class="mi ${cur && cur.id === m.id && !cur.isNew ? 'cur' : ''}" data-id="${esc(m.id)}">
+    <div class="t"><span class="n">${esc(m.name)}</span>${busy.includes(m.id) ? '<span class="tag busy">遊戲中</span>' : ''}<span class="tag">${m.custom ? '自訂' : '內建'}</span>
+    <label class="sw" title="${m.hidden ? '已關閉：玩家看不到' : '開放中'}"><input type="checkbox" ${m.hidden ? '' : 'checked'} data-tg="${esc(m.id)}"><span></span></label></div>
+    <div class="d">${m.tiles} 格・${m.hidden ? '<b style="color:var(--bad)">已關閉</b>' : '<b style="color:var(--ok)">開放中</b>'}・${esc(m.desc || '')}</div></div>`).join('');
+  document.querySelectorAll('#list .mi').forEach((el) => { el.onclick = (e) => { if (e.target.closest('.sw')) return; openMap(el.dataset.id); }; });
+  document.querySelectorAll('#list [data-tg]').forEach((el) => { el.onchange = async () => { try { await api('/admin/api/toggle', { id: el.dataset.tg, enabled: el.checked }); toast(el.checked ? '已開放' : '已關閉'); } catch (e) { if (e.message !== 'login') toast(e.message); } await loadList(); }; });
+}
+const confirmLeave = () => !dirty || confirm('目前的修改還沒有儲存，確定要離開嗎？');
+window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- 編輯器資料 ---------- */
+let UID = 1, tool = 'select', opt = { region: 'asia', gem: 'ruby' }, sel = null, linkFrom = null;
+const T = (id) => cur.tiles.find((t) => t.id === id);
+const at = (c, r) => cur.tiles.find((t) => t.col === c && t.row === r);
+const lk = (a, b) => (a < b ? a + '-' + b : b + '-' + a);
+let POOL = null;
+function pool() {   // 各地區預設的土地名稱與地價（取自內建地圖）
+  if (POOL) return POOL; POOL = {}; RKEYS.forEach((r) => (POOL[r] = []));
+  const d = MAP.exportDef('heart'); d.tiles.filter((t) => t.type === 'land').forEach((t) => POOL[t.region].push({ name: t.name, price: t.price }));
+  return POOL;
+}
+function fromDef(d, isNew) {   // 編輯器格式（y 向上）→ 編輯用（row 向下）
+  const maxY = Math.max(0, ...d.tiles.map((t) => t.y)), maxX = Math.max(0, ...d.tiles.map((t) => t.x));
+  const c = { id: d.id, name: d.name, desc: d.desc || '', isNew: !!isNew, builtin: !!d.builtin, hasTris: !!d.hasTris, tiles: [], links: new Set(), cols: Math.min(30, Math.max(9, maxX + 2)), rows: Math.min(30, Math.max(9, maxY + 2)) };
+  const idOf = {};
+  d.tiles.forEach((t) => { const tt = { id: UID++, col: t.x, row: maxY - t.y, type: t.type, name: t.name || '', region: t.region || null, price: t.price || 0, gem: t.gem || null }; c.tiles.push(tt); idOf[t.x + ',' + t.y] = tt.id; });
+  d.links.forEach((l) => { const a = idOf[l[0] + ',' + l[1]], b = idOf[l[2] + ',' + l[3]]; if (a !== undefined && b !== undefined && a !== b) c.links.add(lk(a, b)); });
+  return c;
+}
+function toDef(flip) {   // flip＝true：存檔用（y 向上，和遊戲一致）；false：檢查用（座標＝(欄,列)，左上是 (0,0)，錯誤訊息比較好懂）
+  const mr = cur.rows - 1, Y = (t) => (flip ? mr - t.row : t.row);
+  return {
+    id: cur.id, name: cur.name, desc: cur.desc,
+    tiles: cur.tiles.map((t) => ({ type: t.type, x: t.col, y: Y(t), ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}) })),
+    links: [...cur.links].map((k) => { const [a, b] = k.split('-').map(Number), A = T(a), B = T(b); return [A.col, Y(A), B.col, Y(B)]; }),
+  };
+}
+async function openMap(id) {
+  if (!confirmLeave()) return;
+  try { const d = await api('/admin/api/map?id=' + encodeURIComponent(id)); cur = fromDef(d, false); }
+  catch (e) { if (e.message !== 'login') toast(e.message); return; }
+  dirty = false; sel = null; linkFrom = null; if (cur.builtin) tool = 'select'; refresh(true); renderList();
+}
+const randId = () => 'map_' + Math.random().toString(36).slice(2, 6);
+function newMap() {
+  if (!confirmLeave()) return;
+  cur = { id: randId(), name: '新地圖', desc: '', isNew: true, builtin: false, hasTris: false, tiles: [], links: new Set(), cols: 11, rows: 9 };
+  dirty = false; sel = null; linkFrom = null; refresh(true); renderList();
+}
+function cloneMap() {
+  if (!cur) return;
+  const c = { ...cur, id: randId(), name: (cur.name + '（複製）').slice(0, 10), isNew: true, builtin: false, tiles: cur.tiles.map((t) => ({ ...t })), links: new Set(cur.links) };
+  if (cur.hasTris) toast('提醒：原地圖的「三角岔路」規則編輯器不支援，複製後不會保留');
+  cur = c; c.hasTris = false; dirty = true; sel = null; linkFrom = null; refresh(true); renderList();
+}
+const ro = () => !cur || cur.builtin;
+const mark = () => { dirty = true; };
+
+/* ---------- 工具列 ---------- */
+const TOOLS = [['select', '👆 選取／移動'], ['land', '🏠 土地'], ['start', '🏁 起點'], ['stock', '📈 股市'], ['gem', '💎 寶石'], ['lotto', '🎟️ 樂透'], ['rest', '💤 休'], ['fate', '🔮 命運'], ['link', '🔗 連線'], ['erase', '🧹 刪除格子']];
+const HINTS = {
+  select: '點格子可選取並在右邊修改；拖曳格子可移到別的空位（連線會跟著走）。',
+  link: '依序點兩個格子來「連／斷」它們的連線（再點一次斷開）；連完會接著從第二個格子繼續，方便一路點下去。Esc 結束。兩格之間最多相隔 3 格。',
+  erase: '點格子就刪除它（連線一起刪）。',
+  land: '點空格放土地：每個地區要剛好 4 塊。名稱和地價會自動帶入，可在右邊修改。',
+  start: '點空格放起點：至少 1 個，最多 4 個。', stock: '點空格放股市。', gem: '點空格放寶石：紅、藍、綠、黃各剛好 1 顆。',
+  lotto: '點空格放樂透。', rest: '點空格放「休」（停在這格期間，自己的土地別人踩到免過路費）。', fate: '點空格放命運（停下就隨機發生一張牌的效果）。',
+};
+function drawTools() {
+  const r = ro();
+  let h = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}" ${r && k !== 'select' ? 'disabled' : ''}>${n}</button>`).join('');
+  if (tool === 'land') h += `<span class="sep"></span><select id="oReg">${RKEYS.map((k) => `<option value="${k}" ${opt.region === k ? 'selected' : ''}>${esc(REG[k].name)}</option>`).join('')}</select>`;
+  if (tool === 'gem') h += `<span class="sep"></span><select id="oGem">${GKEYS.map((k) => `<option value="${k}" ${opt.gem === k ? 'selected' : ''}>${esc(GEMS[k].name)}</option>`).join('')}</select>`;
+  $('#tools').innerHTML = h;
+  document.querySelectorAll('#tools [data-tool]').forEach((b) => { b.onclick = () => { tool = b.dataset.tool; linkFrom = null; drawTools(); draw(); }; });
+  const o1 = $('#oReg'); if (o1) o1.onchange = () => { opt.region = o1.value; };
+  const o2 = $('#oGem'); if (o2) o2.onchange = () => { opt.gem = o2.value; };
+  $('#toolHint').textContent = HINTS[tool] || '';
+}
+
+/* ---------- 畫布 ---------- */
+const FILL = { start: '#ffd24a', stock: '#d4d6da', lotto: '#fff0a6', rest: '#e8e3f7', fate: '#efe3ff' };
+const LABEL = { start: '🏁 起點', stock: '📈 股市', lotto: '🎟️ 樂透', rest: '💤 休', fate: '🔮 命運' };
+const cxy = (c, r) => [PAD + c * CELL + CELL / 2, PAD + r * CELL + CELL / 2];
+function degs() { const d = {}; cur.tiles.forEach((t) => (d[t.id] = 0)); cur.links.forEach((k) => k.split('-').forEach((x) => d[+x]++)); return d; }
+function draw() {
+  if (!cur) return;
+  const W = cur.cols * CELL + PAD * 2, H = cur.rows * CELL + PAD * 2, dg = degs();
+  let g = '';
+  for (let r = 0; r < cur.rows; r++) for (let c = 0; c < cur.cols; c++) g += `<rect x="${PAD + c * CELL + 3}" y="${PAD + r * CELL + 3}" width="${CELL - 6}" height="${CELL - 6}" rx="8" fill="none" stroke="currentColor" stroke-opacity=".12"/>`;
+  cur.links.forEach((k) => { const [a, b] = k.split('-').map(Number), A = T(a), B = T(b); if (!A || !B) return; const [x1, y1] = cxy(A.col, A.row), [x2, y2] = cxy(B.col, B.row); g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#7a7668" stroke-width="5" stroke-linecap="round"/>`; });
+  cur.tiles.forEach((t) => {
+    const [x, y] = cxy(t.col, t.row), fill = t.type === 'land' ? (REG[t.region] ? REG[t.region].color : '#fff') : t.type === 'gem' ? (GEMS[t.gem] ? GEMS[t.gem].color : '#ccc') : FILL[t.type];
+    const bad = dg[t.id] < 2, isSel = sel === t.id, isFrom = linkFrom === t.id;
+    g += `<g data-t="${t.id}" style="cursor:${ro() ? 'default' : tool === 'select' ? 'grab' : 'pointer'}">
+      <rect x="${x - TS / 2}" y="${y - TS / 2}" width="${TS}" height="${TS}" rx="10" fill="${fill}" stroke="${isFrom ? '#2f6fdb' : isSel ? '#ff9f1a' : bad ? '#d9453f' : '#555'}" stroke-width="${isSel || isFrom ? 4 : bad ? 3 : 1.5}" ${bad && !isSel && !isFrom ? 'stroke-dasharray="5 3"' : ''}/>`;
+    if (t.type === 'land') g += `<text x="${x}" y="${y - 3}" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${esc(t.name)}</text><text x="${x}" y="${y + 15}" text-anchor="middle" font-size="12" fill="#444">${t.price}</text>`;
+    else if (t.type === 'gem') g += `<text x="${x}" y="${y - 2}" text-anchor="middle" font-size="18">💎</text><text x="${x}" y="${y + 16}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" stroke="#0004" stroke-width=".5">${esc((GEMS[t.gem] || {}).name || '寶石')}</text>`;
+    else g += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${LABEL[t.type]}</text>`;
+    g += '</g>';
+  });
+  const s = $('#cv'); s.setAttribute('width', W); s.setAttribute('height', H); s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.style.color = 'var(--fg)'; s.innerHTML = g;
+}
+const cell = (e) => { const s = $('#cv'), b = s.getBoundingClientRect(), k = s.viewBox.baseVal.width / b.width; return [Math.floor(((e.clientX - b.left) * k - PAD) / CELL), Math.floor(((e.clientY - b.top) * k - PAD) / CELL)]; };
+let drag = null;
+$('#cv').addEventListener('pointerdown', (e) => {
+  if (!cur) return;
+  const [c, r] = cell(e); if (c < 0 || r < 0 || c >= cur.cols || r >= cur.rows) return;
+  const t = at(c, r);
+  if (tool === 'select') { if (t) { sel = t.id; if (!ro()) { drag = { id: t.id, c, r }; $('#cv').setPointerCapture(e.pointerId); } } else sel = null; draw(); drawInsp(); return; }
+  if (ro()) return;
+  if (tool === 'erase') { if (t) { delTile(t.id); } return; }
+  if (tool === 'link') {
+    if (!t) { linkFrom = null; draw(); return; }
+    if (linkFrom === null || linkFrom === t.id) { linkFrom = linkFrom === t.id ? null : t.id; sel = t.id; draw(); drawInsp(); return; }
+    const A = T(linkFrom);
+    if (Math.max(Math.abs(A.col - t.col), Math.abs(A.row - t.row)) > 3) { toast('兩格相隔太遠了（最多 3 格）'); return; }
+    const k = lk(linkFrom, t.id); if (cur.links.has(k)) cur.links.delete(k); else cur.links.add(k);
+    linkFrom = t.id; sel = t.id; mark(); refresh(); return;
+  }
+  if (t) { sel = t.id; draw(); drawInsp(); return; }
+  placeTile(c, r);
+});
+$('#cv').addEventListener('pointerup', (e) => {
+  if (!drag) return; const d = drag; drag = null; const [c, r] = cell(e), t = T(d.id);
+  if (t && (c !== d.c || r !== d.r) && c >= 0 && r >= 0 && c < cur.cols && r < cur.rows && !at(c, r)) { t.col = c; t.row = r; mark(); refresh(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (!cur || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+  if (e.key === 'Escape') { linkFrom = null; draw(); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null && !ro()) { e.preventDefault(); delTile(sel); }
+});
+function placeTile(c, r) {
+  const t = { id: UID++, col: c, row: r, type: tool, name: '', region: null, price: 0, gem: null };
+  if (tool === 'land') {
+    t.region = opt.region; const used = new Set(cur.tiles.filter((x) => x.type === 'land').map((x) => x.name)), p = pool()[t.region].find((x) => !used.has(x.name));
+    if (p) { t.name = p.name; t.price = p.price; } else { let n = 1; while (used.has(REG[t.region].name + n)) n++; t.name = (REG[t.region].name + n).slice(0, 6); t.price = 1500; }
+  } else if (tool === 'gem') {
+    const used = new Set(cur.tiles.filter((x) => x.type === 'gem').map((x) => x.gem)); t.gem = !used.has(opt.gem) ? opt.gem : GKEYS.find((k) => !used.has(k)) || opt.gem;
+  }
+  cur.tiles.push(t); sel = t.id; mark(); refresh();
+}
+function delTile(id) {
+  cur.tiles = cur.tiles.filter((t) => t.id !== id); [...cur.links].forEach((k) => { if (k.split('-').map(Number).includes(id)) cur.links.delete(k); });
+  if (sel === id) sel = null; if (linkFrom === id) linkFrom = null; mark(); refresh();
+}
+
+/* ---------- 右欄：格子屬性、檢查 ---------- */
+function drawInsp() {
+  const el = $('#insp'), t = cur && sel !== null ? T(sel) : null;
+  if (!t) { el.className = 'hint'; el.textContent = '還沒有選取格子。用「選取／移動」工具點一下格子。'; return; }
+  el.className = '';
+  const dg = degs()[t.id], d = ro() ? 'disabled' : '';
+  let h = `<div class="row"><label>位置</label><span>欄 ${t.col}・列 ${t.row}（連線 ${dg} 條）</span></div>`;
+  if (t.type === 'land') h += `<div class="row"><label>名稱</label><input id="pN" maxlength="6" value="${esc(t.name)}" ${d}></div>
+    <div class="row"><label>地價</label><input id="pP" type="number" step="10" min="100" max="3000" value="${t.price}" ${d}></div>
+    <div class="row"><label>地區</label><select id="pR" ${d}>${RKEYS.map((k) => `<option value="${k}" ${t.region === k ? 'selected' : ''}>${esc(REG[k].name)}</option>`).join('')}</select></div>`;
+  else if (t.type === 'gem') h += `<div class="row"><label>顏色</label><select id="pG" ${d}>${GKEYS.map((k) => `<option value="${k}" ${t.gem === k ? 'selected' : ''}>${esc(GEMS[k].name)}</option>`).join('')}</select></div>`;
+  else h += `<div class="row"><label>類型</label><span>${LABEL[t.type]}</span></div>`;
+  h += `<div class="row"><button class="dng" id="pD" ${d}>刪除這個格子</button></div>`;
+  el.innerHTML = h;
+  const bind = (id, fn) => { const x = $(id); if (x) x.oninput = x.onchange = () => { fn(x.value); mark(); draw(); drawCheck(); }; };
+  bind('#pN', (v) => (t.name = v.trim())); bind('#pP', (v) => (t.price = Math.round(+v || 0))); bind('#pR', (v) => (t.region = v)); bind('#pG', (v) => (t.gem = v));
+  const pd = $('#pD'); if (pd) pd.onclick = () => delTile(t.id);
+}
+function drawCheck() {
+  if (!cur) return;
+  const c = MAP.check(toDef(false)), lands = {}; RKEYS.forEach((r) => (lands[r] = cur.tiles.filter((t) => t.type === 'land' && t.region === r).length));
+  const gem = GKEYS.filter((k) => cur.tiles.some((t) => t.type === 'gem' && t.gem === k)).length;
+  $('#cnt').innerHTML = `<span>格子 ${cur.tiles.length}</span>` + RKEYS.map((r) => `<span class="${lands[r] === 4 ? '' : 'bad'}">${esc(REG[r].name)} ${lands[r]}/4</span>`).join('') + `<span class="${gem === 4 ? '' : 'bad'}">寶石 ${gem}/4</span><span>起點 ${cur.tiles.filter((t) => t.type === 'start').length}</span>`;
+  let h = '';
+  if (cur.builtin) { $('#chk').innerHTML = '<div class="okmsg">✔ 內建地圖（唯讀）</div><div class="hint">要修改請先「複製成新地圖」。</div>'; $('#bSave').disabled = true; return; }
+  if (c.errors.length) h += `<b style="color:var(--bad)">必須修正（${c.errors.length}）</b><ul class="chk e">${c.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  if (c.warnings.length) h += `<b style="color:var(--warn)">提醒</b><ul class="chk w">${c.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  if (!c.errors.length) h = `<div class="okmsg">✔ 檢查通過，可以儲存</div>` + h;
+  h += '<div class="hint">座標寫法＝(欄,列)，左上角是 (0,0)。</div>';
+  $('#chk').innerHTML = h;
+  $('#bSave').disabled = ro() || !!c.errors.length;
+}
+function refresh(full) {
+  if (!cur) { $('#empty').hidden = false; $('#ed').hidden = true; return; }
+  $('#empty').hidden = true; $('#ed').hidden = false;
+  if (full) {
+    $('#fName').value = cur.name; $('#fId').value = cur.id; $('#fDesc').value = cur.desc; $('#gC').value = cur.cols; $('#gR').value = cur.rows;
+    $('#ro').hidden = !cur.builtin; $('#triNote').textContent = cur.hasTris ? '（這張地圖有「三角岔路」規則，編輯器不支援，複製後會被略過。）' : '';
+    const r = ro(); ['#fName', '#fDesc', '#gC', '#gR', '#bAuto', '#bClr'].forEach((s) => ($(s).disabled = r)); $('#fId').disabled = r || !cur.isNew;
+    $('#bDel').hidden = cur.isNew || cur.builtin; $('#bDel').disabled = busy.includes(cur.id);
+  }
+  drawTools(); draw(); drawInsp(); drawCheck();
+}
+
+/* ---------- 欄位、按鈕 ---------- */
+$('#fName').oninput = (e) => { cur.name = e.target.value; mark(); drawCheck(); };
+$('#fId').oninput = (e) => { cur.id = e.target.value.trim(); mark(); drawCheck(); };
+$('#fDesc').oninput = (e) => { cur.desc = e.target.value; mark(); drawCheck(); };
+function resize() {
+  const c = Math.max(3, Math.min(30, +$('#gC').value || cur.cols)), r = Math.max(3, Math.min(30, +$('#gR').value || cur.rows));
+  const mc = Math.max(0, ...cur.tiles.map((t) => t.col)) + 1, mr = Math.max(0, ...cur.tiles.map((t) => t.row)) + 1;
+  if (c < mc || r < mr) toast('縮得太小了：格子會超出範圍，已保留可容納所有格子的大小');
+  cur.cols = Math.max(c, mc); cur.rows = Math.max(r, mr); $('#gC').value = cur.cols; $('#gR').value = cur.rows; mark(); refresh();
+}
+$('#gC').onchange = $('#gR').onchange = resize;
+$('#bAuto').onclick = () => {
+  cur.tiles.forEach((a) => cur.tiles.forEach((b) => { if (a.id < b.id && Math.abs(a.col - b.col) + Math.abs(a.row - b.row) === 1) cur.links.add(lk(a.id, b.id)); }));
+  mark(); refresh();
+};
+$('#bClr').onclick = () => { if (cur.links.size && confirm('確定要清除所有連線嗎？')) { cur.links.clear(); mark(); refresh(); } };
+$('#bNew').onclick = newMap; $('#bClone').onclick = cloneMap;
+$('#bSave').onclick = async () => {
+  if (ro()) return;
+  try {
+    const j = await api('/admin/api/save', { def: toDef(true), isNew: cur.isNew });
+    cur.isNew = false; dirty = false; toast('已儲存' + (j.warnings && j.warnings.length ? '（有提醒：' + j.warnings[0] + '）' : '')); await loadList(); refresh(true);
+  } catch (e) { if (e.message === 'login') return; toast(e.message + (e.data && e.data.errors ? '：' + e.data.errors[0] : '')); }
+};
+$('#bDel').onclick = async () => {
+  if (!cur || cur.builtin || cur.isNew || !confirm('確定要刪除「' + cur.name + '」嗎？這個動作無法復原。')) return;
+  try { await api('/admin/api/delete', { id: cur.id }); toast('已刪除'); cur = null; dirty = false; refresh(); await loadList(); }
+  catch (e) { if (e.message !== 'login') toast(e.message); }
+};
+$('#bExp').onclick = () => {
+  const blob = new Blob([JSON.stringify(toDef(true), null, 1)], { type: 'application/json' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = (cur.id || 'map') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('#bImp').onclick = () => $('#fImp').click();
+$('#fImp').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !confirmLeave()) return;
+  try {
+    const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.tiles) || !Array.isArray(d.links)) throw new Error('格式不對');
+    d.id = randId(); d.builtin = false; d.name = String(d.name || '匯入的地圖').slice(0, 10);
+    cur = fromDef(d, true); dirty = true; sel = null; linkFrom = null; refresh(true); renderList(); toast('已匯入，請檢查後按儲存');
+  } catch (err) { toast('匯入失敗：' + err.message); }
+};
+boot();
+</script>
+</body>
+</html>

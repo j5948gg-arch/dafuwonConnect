@@ -1,11 +1,13 @@
 let NAMES=[],PIC=[],ME=-1;
 const picUrl=i=>`/img/p${PIC[i]!==undefined?PIC[i]:i}.png?v=${MAP.PIC_VER}`;const LVC=['#8e44ad','#2e86de','#27ae60','#f1c40f','#f08a00','#e0262d']; // E→S：紫、藍、綠、黃、橙、紅
 let extraOn=false,pendingTrade=false,resumeMove=false;
+let sfx=[],sfxSeq=0,SFX_SEEN=null,TURN_SEEN=null;   // 音效事件（所有人都聽得到的，例如付過路費）：{id,k}；跟金錢動畫一樣由伺服器同步
 let mfx=[],mfxSeq=0,MFX_SEEN=null; // 玩家間金錢異動（動畫用）：{id,i,a}
 let mono={},monoLvDone={};   // 各區目前的獨佔者、是否已發過升級獎勵
 let auc=null,offer=null,offerN=0,tradeUI=null,hist=[],shist=[],cardShow=null,RULES={tw:0,div:0,aid:0,imp:0,kline:0,tax:0,chest:0,skull:0},kl=[],kc=null,pot=0,aidPot=0,chest=-1,skull=-1,roundNo=1,inRound=false;   // cardShow：翻開、等玩家按確認才執行的牌 {s,c,by,n,a,b}
    // 玩家間交易、每回合總資產紀錄
 const histNow=()=>P.map((_,i)=>assets(i));
+const sfxAdd=(k)=>{sfx.push({id:++sfxSeq,k});if(sfx.length>8)sfx.shift();};
 const mfxAdd=(i,a)=>{if(!a)return;mfx.push({id:++mfxSeq,i,a});if(mfx.length>8)mfx.shift();};
 const monoOwner=r=>{const ls=T.filter(t=>t.type==='land'&&t.region===r),o=owner[ls[0].id];return o!==undefined&&ls.every(t=>owner[t.id]===o)?o:-1;};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,7 +30,7 @@ function reset(){
   P=Array.from({length:np},()=>({pos:0,prev:null,cash:startCash(),alive:true,gems:{},level:1,st:Object.fromEntries(RK.map(r=>[r,0]))}));
   owner={};lv={};inv={};mono={};monoLvDone={};winner=-1;chg=Object.fromEntries(RK.map(r=>[r,0]));stock=Object.fromEntries(RK.map(r=>[r,150+(Math.random()*151|0)]));
   qty=Object.fromEntries(RK.map(r=>[r,1]));sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
-  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;mfx=[];mfxSeq=0;
+  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;sfx=[];sfxSeq=0;mfx=[];mfxSeq=0;
   logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;casino=casinoNew();render();
 }
 const nm=id=>id==null?'—':T[id].name;
@@ -80,7 +82,7 @@ function land(){
   if(t.type==='land'&&owner[t.id]!==undefined&&owner[t.id]!==turn){
     if(resting(owner[t.id]))log(`💤 ${pn(owner[t.id])} 正在休息，${pn(turn)} 踩到 ${t.name} 免付過路費`);
     else if(p.shield>0){p.shield--;log('護身符生效，免付過路費');}
-    else{const amt=tollOf(t),o=owner[t.id];if(pay(turn,o,amt,'過路費',()=>{bump(t.region,IM.toll);if(RULES.div)payDiv(t,o,amt);})===false)return;}
+    else{const amt=tollOf(t),o=owner[t.id];if(pay(turn,o,amt,'過路費',()=>{sfxAdd('toll');bump(t.region,IM.toll);if(RULES.div)payDiv(t,o,amt);})===false)return;}
   }
   if(t.type==='fate'){fate();return;}   // 命運格：隨機發生一張牌的效果
   render();
@@ -519,6 +521,28 @@ function setQty(r,v){qty[r]=Math.max(1,Math.floor(+v||1));const e=$('#c_'+r);if(
 
 function maxBuy(r){const p=P[turn];let q=Math.max(1,Math.min(MAXH-p.st[r],Math.floor(p.cash/stock[r])));while(q>1&&buyQuote(r,q).total>p.cash)q--;qty[r]=q;render();} // 目前現金買得起的最大張數（單次買賣沒有張數上限，只受現金與每區持股上限 MAXH 限制）
 
+/* ---------- 音效：輪到自己（只有那位玩家聽得到）、支付過路費（所有人聽得到） ---------- */
+// 檔案放在 sound 資料夾；要換音效就換檔案（名稱不變），或改這裡的檔名與音量（0～1）。
+const SFX_FILES={turn:'/sound/aoe2-attack.mp3',toll:'/sound/shhh-ho.mp3'},SFX_VOL={turn:1,toll:.8};
+let SFX_ON=(()=>{try{return localStorage.getItem('sfx')!=='0';}catch(e){return true;}})(),SFX_AUDIO={};
+function sfxPlayNow(k){
+  if(!SFX_ON||typeof Audio==='undefined')return;
+  try{const a=SFX_AUDIO[k]||(SFX_AUDIO[k]=new Audio(SFX_FILES[k]));a.volume=SFX_VOL[k];a.currentTime=0;const p=a.play();if(p&&p.catch)p.catch(()=>{});}catch(e){}   // 瀏覽器還沒被點擊過時會擋自動播放，忽略就好
+}
+function sfxToggle(){SFX_ON=!SFX_ON;try{localStorage.setItem('sfx',SFX_ON?'1':'0');}catch(e){}sfxBtn();if(SFX_ON)sfxPlayNow('toll');}
+function sfxBtn(){const b=document.getElementById('sfxb');if(b)b.textContent=SFX_ON?'🔊 音效：開':'🔇 音效：關';}
+function sfxPlay(){
+  sfxBtn();
+  // 其他人付過路費：把還沒聽過的事件播一次（剛進入／重新連線時只記錄，不補播舊事件）
+  if(SFX_SEEN===null||sfxSeq<SFX_SEEN)SFX_SEEN=sfxSeq;
+  else{if(sfx.some(e=>e.id>SFX_SEEN&&e.k==='toll'))sfxPlayNow('toll');SFX_SEEN=sfxSeq;}
+  // 輪到自己：每個回合只響一次（重新整理或重連時不會再響）
+  const mine=typeof ME==='number'&&ME>=0&&turn===ME&&phase==='roll'&&!(typeof away==='function'&&away()),key=mine?rollSeq+':'+turn:'';
+  if(TURN_SEEN===null){TURN_SEEN=key;if(key&&rollSeq===0)sfxPlayNow('turn');}   // 剛進來：重新整理／重連不響；但整局還沒人擲過骰（開局第一位）要響
+  else if(key&&key!==TURN_SEEN){TURN_SEEN=key;sfxPlayNow('turn');}
+  else if(!key)TURN_SEEN='';
+}
+
 /* ---------- 金錢異動動畫：被扣款紅字 -N、收款綠字 +N，浮在玩家資訊框旁 ---------- */
 let MFX_Q={};   // 玩家編號 → {t:下一筆最早開始時間, n:正在顯示/排隊的筆數}
 function mfxPlay(){
@@ -767,11 +791,13 @@ function lottoBuy(ns){   // 伺服器端執行：驗證後扣款、登記號碼
   const list=[...new Set(ns)];
   if(!list.length||list.length>LOTTO_MAX||!list.every(n=>Number.isInteger(n)&&n>=1&&n<=LOTTO_N&&lotto.nums[n]===undefined))return;
   list.sort((a,b)=>a-b);
-  const cost=list.length*LOTTO_PRICE;
-  if(P[turn].cash<cost){log(`現金不足，買不起 ${list.length} 個樂透號碼（需 ${money(cost)}）`);return render();}
-  P[turn].cash-=cost;list.forEach(n=>{lotto.nums[n]=turn;});lottoUsed=true;LSEL=[];mfxAdd(turn,-cost);
-  log(`🎟️ ${pn(turn)} 購買樂透號碼 ${list.join('、')}（${list.length} 個，${money(cost)}）`);
-  render();
+  const cost=list.length*LOTTO_PRICE,who=turn;
+  // 和買土地、升級一樣：現金不夠但資產夠，就先賣股票補差額（spend 會跳出「現金不足」視窗），補足後才真正扣款登記號碼
+  spend(cost,`購買樂透號碼 ${list.join('、')}（${list.length} 個）`,()=>{
+    if(who!==turn||lottoUsed||!list.every(n=>lotto.nums[n]===undefined)){log('🎟️ 樂透號碼已被選走或本回合已購買，這次購買取消');return;}
+    P[turn].cash-=cost;list.forEach(n=>{lotto.nums[n]=turn;});lottoUsed=true;LSEL=[];mfxAdd(turn,-cost);
+    log(`🎟️ ${pn(turn)} 購買樂透號碼 ${list.join('、')}（${list.length} 個，${money(cost)}）`);
+  });
 }
 function lottoDraw(){
   if(!hasLotto()||roundNo%LOTTO_EVERY!==0)return;
@@ -811,14 +837,14 @@ function lottoBox(){   // 輪到自己、停在樂透格：蓋在地圖上的選
   if(typeof lotto==='undefined'||!lotto||!(ME<0||ME===turn)||!lottoCan()||LSKIP===landSeq)return '';
   if(LSEL_SEQ!==landSeq){LSEL=[];LSEL_SEQ=landSeq;}
   LSEL=LSEL.filter(n=>lotto.nums[n]===undefined);
-  const c=P[turn].cash,cost=LSEL.length*LOTTO_PRICE,ok=LSEL.length>0&&c>=cost;
+  const c=P[turn].cash,cost=LSEL.length*LOTTO_PRICE,ok=LSEL.length>0&&assets(turn)>=cost;
   const cells=Array.from({length:LOTTO_N},(_,k)=>{const n=k+1,o=lotto.nums[n];
     if(o!==undefined)return `<div class="cd on" style="background:${C[o]};color:#fff" title="${pn(o)}">${n}<small>P${o+1}</small></div>`;
     return `<div class="cd can${LSEL.includes(n)?' lsel':''}" onclick="lottoTog(${n})">${n}</div>`;}).join('');
   return `<div class="cov"><div class="box"><b>🎟️ 樂透</b>　<span class="hint">點選號碼（單次最多 ${LOTTO_MAX} 個，每號 ${money(LOTTO_PRICE)} 元）</span>
     <div class="csub">第 ${lotto.period} 期｜獎金 <b>${money(lotto.pot)}</b>｜${lottoLeftTxt()}｜有顏色的號碼已被選走</div>
     <div class="cg">${cells}</div>
-    <div style="margin-top:8px">已選 <b>${LSEL.length}</b>／${LOTTO_MAX}　花費 <b>${money(cost)}</b>（現金 ${money(c)}${c>=cost?'':'，<span style="color:#e04b4b">不足</span>'}）</div>
+    <div style="margin-top:8px">已選 <b>${LSEL.length}</b>／${LOTTO_MAX}　花費 <b>${money(cost)}</b>（現金 ${money(c)}${c>=cost?'':ok?'，<span style="color:#c98a00">不足，按「購買」後可賣股票補差額</span>':'，<span style="color:#e04b4b">資產也不夠</span>'}）</div>
     <div style="margin-top:6px"><button class="big" onclick="lottoOk()" ${ok?'':'disabled'}>購買</button><button onclick="lottoRand1()">隨機選 1 個</button><button onclick="lottoClear()">清除</button><button onclick="lottoSkip()">不買了</button></div></div></div>`;
 }
 function roundEnd(){
@@ -851,25 +877,28 @@ function chk(){
   render();
 }
 function sellStock(r,n){
-  const p=P[turn];n=Math.min(n,p.st[r]);if(n<1)return;
-  const Q=sellQuote(r,n);p.st[r]-=n;p.cash+=Q.net;log(`${pn(turn)} 賣出${RN(r)} ${n} 股（${money(Q.net)}）`);bump(r,-Q.m);kVol(r,n);chk();
+  const w=need?need.who:turn,p=P[w];n=Math.min(n,p.st[r]);if(n<1)return;
+  const Q=sellQuote(r,n);p.st[r]-=n;p.cash+=Q.net;log(`${pn(w)} 賣出${RN(r)} ${n} 股（${money(Q.net)}）`);bump(r,-Q.m);kVol(r,n);chk();
 }
-function sellEnough(r){const sh=need.amount-P[turn].cash;let n=Math.max(1,Math.ceil(sh/stock[r]));if(RULES.imp){n=1;while(n<P[turn].st[r]&&sellQuote(r,n).net<sh)n++;}sellStock(r,n);}
+function sellEnough(r){const w=need.who,sh=need.amount-P[w].cash;let n=Math.max(1,Math.ceil(sh/stock[r]));if(RULES.imp){n=1;while(n<P[w].st[r]&&sellQuote(r,n).net<sh)n++;}sellStock(r,n);}
 /* ---------- 土地拍賣：缺錢賣地時，不再直接賣給銀行，改由其他玩家競標 ----------
    底價＝土地價值（地價＋升級投入）。任何人按「競標」，價格立刻 +AUC_STEP、該玩家成為領先者，倒數重新從 AUC_MS（6 秒）開始；
    倒數期間沒有人再加價，最後加價者以目前價格得標。從頭到尾都沒人競標，則由銀行以底價收購（賣方至少拿到土地價值）。
    伺服器依收到的先後順序處理競標。得標者連同等級、升級投入一起接手這塊地。 */
 const AUC_STEP=500,AUC_MS=6000;
 function sellLand(id){
-  if(auc||!need||hasStock(turn)||owner[id]!==turn)return;
+  const w=need?need.who:-1;
+  if(auc||!need||need.noLand||hasStock(w)||owner[id]!==w)return;
   const v=landVal(T[id]);
-  auc={id,seller:turn,base:v,price:v,leader:-1,count:0,endAt:Date.now()+AUC_MS};
-  log(`🔨 ${pn(turn)} 拍賣 ${nm(id)}，底價 ${money(v)}（每次加價 ${money(AUC_STEP)}，${AUC_MS/1000} 秒內無人再加價即得標）`);
+  auc={id,seller:w,base:v,price:v,leader:-1,count:0,endAt:Date.now()+AUC_MS};
+  log(`🔨 ${pn(w)} 拍賣 ${nm(id)}，底價 ${money(v)}（每次加價 ${money(AUC_STEP)}，${AUC_MS/1000} 秒內無人再加價即得標）`);
   render();
 }
+const stockCash=i=>RK.reduce((s,r)=>s+(P[i].st[r]>0?sellQuote(r,P[i].st[r]).net:0),0);   // 把這個人的股票全部賣掉能拿到的錢
+const bidCap=i=>P[i].cash+stockCash(i);   // 競標能力＝現金＋股票賣出所得（現金不夠的部分，得標後再賣股票補）
 function aucBid(i){
   if(!auc||!Number.isInteger(i)||!P[i]||!P[i].alive||i===auc.seller||i===auc.leader)return;
-  if(P[i].cash<auc.price+AUC_STEP)return;   // 只能用現金競標
+  if(bidCap(i)<auc.price+AUC_STEP)return;   // 現金＋股票夠就能競標
   auc.price+=AUC_STEP;auc.leader=i;auc.count++;auc.endAt=Date.now()+AUC_MS;   // 每次加價就重新倒數 6 秒
   log(`🔨 ${pn(i)} 加價到 ${money(auc.price)}`);
   render();
@@ -882,9 +911,14 @@ function aucTick(){   // 伺服器定時呼叫：倒數結束就成交
 function aucEnd(){
   const a=auc;auc=null;const id=a.id,s=a.seller,w=a.leader;
   if(owner[id]!==s)return render();
-  if(w>=0&&P[w].alive&&P[w].cash>=a.price){
-    P[w].cash-=a.price;P[s].cash+=a.price;owner[id]=w;mfxAdd(w,-a.price);mfxAdd(s,a.price);   // 等級、升級投入與地塊加成都由得標者接手
-    log(`🔨 成交！${pn(w)} 以 ${money(a.price)} 標得 ${nm(id)}（底價 ${money(a.base)}，${pn(s)} 多拿 ${money(a.price-a.base)}）`);
+  if(w>=0&&P[w].alive&&bidCap(w)>=a.price){
+    const fin=()=>{P[w].cash-=a.price;P[s].cash+=a.price;owner[id]=w;mfxAdd(w,-a.price);mfxAdd(s,a.price);   // 等級、升級投入與地塊加成都由得標者接手
+      log(`🔨 成交！${pn(w)} 以 ${money(a.price)} 標得 ${nm(id)}（底價 ${money(a.base)}，${pn(s)} 多拿 ${money(a.price-a.base)}）`);monoSync();};
+    if(P[w].cash>=a.price){fin();chk();return;}
+    // 得標者現金不夠：先賣股票補足差額才成交（賣方原本的「現金不足」先收起來，成交後再接回去）
+    const sn=need;log(`🔨 ${pn(w)} 得標 ${nm(id)}，現金差 ${money(a.price-P[w].cash)}，需先賣股票補足`);
+    need={amount:a.price,desc:`支付標得 ${nm(id)} 的款項`,forced:true,noLand:true,who:w,done:()=>{fin();need=sn;chk();}};
+    return render();
   }else{
     bump(T[id].region,-IM.sellLand);delete owner[id];delete lv[id];delete inv[id];delete landMod[id];P[s].cash+=a.base;
     log(`🔨 流標：沒有人競標，銀行以底價 ${money(a.base)} 收購 ${nm(id)}`);
@@ -1181,9 +1215,10 @@ function modal(){
   if(p.cash>=need.amount)body=`<p>現金已足夠。</p><button class="big" onclick="confirmNeed()">確認${need.desc}</button>`;
   else if(hasStock(need.who))body=`<p>是否賣出股票？（尚有股票時不能賣地）</p><table>`+RK.filter(r=>p.st[r]>0).map(r=>
     `<tr><td>${RN(r)}</td><td>${p.st[r]} 股 × ${stock[r]}</td><td><button onclick="sellStock('${r}',1)">賣1</button><button onclick="sellEnough('${r}')">賣到夠</button><button onclick="sellStock('${r}',${p.st[r]})">全賣</button></td></tr>`).join('')+`</table>`;
+  else if(need.noLand)body=`<p>已無股票可賣。</p>`;
   else body=`<p>已無股票可賣，可拍賣土地（底價＝地價＋升級投入；其他玩家競標，無人競標則銀行以底價收購）：</p>`+lands(need.who).map(t=>`<button onclick="sellLand(${t.id})">拍賣 ${t.name}（底價 ${money(landVal(t))}）</button>`).join('');
   const cancel=need.forced?'':`<button onclick="cancelNeed()">取消</button>`;
-  return `<div class="md"><div class="box"><b>現金不足</b><p>${need.desc}需要 ${money(need.amount)}，現金 ${money(p.cash)}，還差 <b>${money(Math.max(0,short))}</b>。</p>${body}<div>${cancel}</div></div></div>`;
+  return `<div class="md"><div class="box"><b>現金不足</b>${need.who!==turn?`（<b style="color:${C[need.who]}">${pn(need.who)}</b>）`:''}<p>${need.desc}需要 ${money(need.amount)}，現金 ${money(p.cash)}，還差 <b>${money(Math.max(0,short))}</b>。</p>${body}<div>${cancel}</div></div></div>`;
 }
 const aucLeft=()=>Math.max(0,Math.ceil((auc.endAt-(Date.now()+(typeof SRVOFF==='undefined'?0:SRVOFF)))/1000));
 function aucTimer(){   // 瀏覽器端每 0.2 秒更新倒數（不重畫整個畫面）
@@ -1198,8 +1233,8 @@ function aucModal(){
   if(!mp||!mp.alive||(typeof away==='function'&&away()))btn='<div class="hint">你目前無法競標</div>';
   else if(isSeller)btn='<div class="hint">你是賣方，等待其他玩家競標…</div>';
   else if(isLeader)btn='<div class="hint">你目前領先中，倒數結束沒人加價就是你的</div>';
-  else if(mp.cash<a.price+AUC_STEP)btn=`<button class="big" disabled>現金不足（需 ${money(a.price+AUC_STEP)}）</button>`;
-  else btn=`<button class="big" onclick="aucBid()">競標 +${money(AUC_STEP)}</button>`;
+  else if(bidCap(me)<a.price+AUC_STEP)btn=`<button class="big" disabled>資產不足（現金＋股票需 ${money(a.price+AUC_STEP)}）</button>`;
+  else btn=`<button class="big" onclick="aucBid()">競標 +${money(AUC_STEP)}</button>`+(mp.cash<a.price+AUC_STEP?`<div class="hint">現金不足，得標後需賣股票補差額（股票全賣約可得 ${money(stockCash(me))}）</div>`:'');
   return `<div class="md" style="z-index:9"><div class="box"><b>🔨 土地拍賣</b>
     <p>${landDet(a.id)}<br>賣方：<b style="color:${C[a.seller]}">${pn(a.seller)}</b></p>
     <p>底價 ${money(a.base)}<br>目前價格 <b style="font-size:20px">${money(a.price)}</b>　領先：${a.leader>=0?`<b style="color:${C[a.leader]}">${pn(a.leader)}</b>`:'<span style="opacity:.6">尚無</span>'}</p>
@@ -1314,7 +1349,7 @@ function render(){
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
   $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`;
-  mfxPlay();casinoRender();
+  mfxPlay();sfxPlay();casinoRender();
   $('#md').innerHTML=auc?aucModal():cardShow?cardModal():alloc?allocModal():ask?askModal():need?modal():offer?offerModal():tradeUI?composeModal():'';
 }
 const CARDS=buildCards();

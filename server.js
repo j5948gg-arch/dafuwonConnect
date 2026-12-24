@@ -1,7 +1,30 @@
 const http = require('http'), fs = require('fs'), path = require('path'), vm = require('vm');
 const { WebSocketServer } = require('ws');
+const crypto = require('crypto');
 const rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
-const SRC_FILES = ['map.js', 'engine.js', 'ai.js'];   // 每開一局新遊戲就重新讀檔：改了 engine.js／ai.js／map.js 不必重啟伺服器
+const SRC_FILES = ['engine.js', 'ai.js'];   // 每開一局新遊戲就重新讀檔：改了 engine.js／ai.js／map.js 不必重啟伺服器（map.js 另外在 mapSrc() 前面注入自訂地圖）
+
+// ---------- 後台：自訂地圖與「哪些地圖開放」的儲存（data/maps.json）----------
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const STORE_FILE = path.join(DATA_DIR, 'maps.json');
+let STORE = { custom: {}, hidden: [], ver: 1 };   // custom：{ 代號: 編輯器格式的地圖資料 }；hidden：被關閉（玩家選不到）的地圖代號；ver：每次變動 +1，用來通知瀏覽器重新抓地圖
+try { const j = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')); STORE = { custom: j.custom || {}, hidden: Array.isArray(j.hidden) ? j.hidden : [], ver: (j.ver | 0) || 1 }; } catch (e) { /* 第一次執行：沒有檔案 */ }
+const saveStore = () => { const tmp = STORE_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(STORE)); fs.renameSync(tmp, STORE_FILE); };
+const extraJson = () => JSON.stringify({ custom: STORE.custom, hidden: STORE.hidden, ver: STORE.ver });
+const mapSrc = () => 'var __MAPS_EXTRA=' + extraJson() + ';\n' + rd('map.js');   // 瀏覽器與每一局遊戲拿到的 map.js 都會帶著目前的自訂地圖
+let MCTX = { ver: -1, ctx: null };   // 專門用來問地圖資訊的引擎（版本號變了才重建）
+const mapCtx = () => { if (MCTX.ver !== STORE.ver || !MCTX.ctx) { const c = vm.createContext({}); vm.runInContext('var window=this;', c); vm.runInContext(mapSrc(), c); MCTX = { ver: STORE.ver, ctx: c }; } return MCTX.ctx; };
+const mapEval = (expr, arg) => { const c = mapCtx(); c.__a = JSON.stringify(arg === undefined ? null : arg); return JSON.parse(vm.runInContext('JSON.stringify(' + expr + ')', c)); };
+// 後台密碼：環境變數 ADMIN_PASSWORD，沒有的話第一次啟動會自動產生一組存在 data/admin-password.txt
+const PW_FILE = path.join(DATA_DIR, 'admin-password.txt');
+let ADMIN_PW = process.env.ADMIN_PASSWORD || '';
+if (!ADMIN_PW) {
+  try { ADMIN_PW = fs.readFileSync(PW_FILE, 'utf8').trim(); } catch (e) { /* 還沒有 */ }
+  if (!ADMIN_PW) { ADMIN_PW = crypto.randomBytes(6).toString('base64url'); fs.writeFileSync(PW_FILE, ADMIN_PW + '\n'); console.log('已產生管理後台密碼：' + ADMIN_PW + '（存在 ' + PW_FILE + '，登入網址 /admin）'); }
+}
+const sha = (x) => crypto.createHash('sha256').update(String(x)).digest();
+const SESS = new Map(), FAILS = new Map();   // 登入狀態 token → 到期時間；IP → 失敗紀錄
 const COLOR_COUNT = 8;
 // 棋子圖片張數：數 img 資料夾裡連續的 p0.png、p1.png、p2.png…（放進幾張就有幾張，沒有上限；換圖後不必重啟伺服器，每 5 秒重數一次）
 let PICS = { n: 0, at: 0 };
@@ -28,8 +51,8 @@ const walkCfg = () => {
 // 圖片每次都從磁碟讀取（換圖後不必重啟伺服器），並用 ETag 讓瀏覽器每次先確認有沒有更新
 // 讀圖檔（kind：p＝棋子圖、w＝走路動畫精靈圖），附 ETag
 const img = (n, kind = 'p') => { const b = fs.readFileSync(path.join(__dirname, 'img', kind + n + '.png')); return { b, tag: '"' + require('crypto').createHash('md5').update(b).digest('hex') + '"' }; };
-const PAGES = { '/': ['index.html', 'text/html'], '/map.js': ['map.js', 'text/javascript'], '/engine.js': ['engine.js', 'text/javascript'], '/online.js': ['online.js', 'text/javascript'] };
-const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq,casino})';
+const PAGES = { '/': ['index.html', 'text/html'], '/engine.js': ['engine.js', 'text/javascript'], '/online.js': ['online.js', 'text/javascript'] };
+const SNAP = 'JSON.stringify({P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,extraOn,turn,phase,left,dice,rollSeq,first,choices,busy,logs,need,sfx,sfxSeq,mfx,mfxSeq,auc,offer,offerN,hist,shist,cardShow,RULES,kl,kc,pot,aidPot,chest,skull,roundNo,lotto,lottoUsed,landSeq,casino})';
 const NONE = JSON.stringify({ t: 'none' });
 // 特殊規則：每項獨立開關；「彩池寶箱」必須搭配「土地稅與彩池」
 const WIN_CHOICES = [200000, 300000, 400000, 500000];
@@ -45,7 +68,7 @@ function newEngine(mapId) {
   const safeTimeout = (f, ms) => setTimeout(() => { try { f(); } catch (e) { console.error(e); } }, ms);
   const ctx = vm.createContext({ setTimeout: safeTimeout, document: { querySelector: () => ({}) }, __MAPID: mapId });   // __MAPID：這一局用哪張地圖（map.js 讀取）
   vm.runInContext('var window=this;', ctx);
-  SRC_FILES.map(rd).forEach((s) => vm.runInContext(s, ctx));
+  [mapSrc(), ...SRC_FILES.map(rd)].forEach((s) => vm.runInContext(s, ctx));
   vm.runInContext('render=function(){};', ctx);
   return ctx;
 }
@@ -59,15 +82,13 @@ function picName(k) {
 }
 // ID 規則：1～5 個中文字，或 1～8 個英文字母／數字（空字串＝選「(無)」，沿用棋子名稱）
 const validName = (n) => /^[\u4e00-\u9fff]{1,5}$/.test(n) || /^[A-Za-z0-9]{1,8}$/.test(n);
-function mapList() {
-  const c = vm.createContext({}); vm.runInContext('var window=this;', c); vm.runInContext(rd('map.js'), c);
-  return JSON.parse(vm.runInContext('JSON.stringify(MAP.LIST)', c));
-}
+const mapList = () => mapEval('MAP.LIST');   // 開放中的地圖（被後台關閉的不會出現）
+const defaultMap = () => { const l = mapList(); return (l.find((x) => x.id === 'classic') || l[0] || { id: 'classic' }).id; };
 
 function send(ws, o) { if (ws && ws.readyState === 1) ws.send(typeof o === 'string' ? o : JSON.stringify(o)); }
 function broadcast(r) {
   const seats = r.seats.map((s) => ({ name: s.name, ai: s.ai, pro: !!s.pro, pic: s.pic, color: s.color, away: !!s.away, online: s.ai || !!s.ws }));
-  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), pics: picCount(), walks: walkCfg(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
+  r.seats.forEach((s, i) => send(s.ws, { t: 'state', now: Date.now(), map: r.mapId, code: r.code, started: r.started, rules: cleanRules(r.rules), mver: STORE.ver, pics: picCount(), walks: walkCfg(), seats, host: r.seats.indexOf(r.host), you: i, s: r.snap, draw: drawInfo(r, s) }));
 }
 function notice(r, msg) { r.seats.forEach((s) => send(s.ws, { t: 'notice', msg })); }
 
@@ -155,7 +176,7 @@ function handle(ws, m) {
     let r;
     if (m.t === 'create') {
       let code; do { code = String(1000 + (Math.random() * 9000 | 0)); } while (rooms[code]);
-      r = rooms[code] = { code, seats: [], started: false, mapId: 'classic', lastAI: 0, raw: '', snap: null, ctx: null, empty: 0 };
+      r = rooms[code] = { code, seats: [], started: false, mapId: defaultMap(), lastAI: 0, raw: '', snap: null, ctx: null, empty: 0 };
     } else {
       r = rooms[String(m.code || '').trim()];
       if (!r) return err('找不到房間');
@@ -230,12 +251,109 @@ function handle(ws, m) {
   broadcast(r);
 }
 
+// ---------- 後台（/admin）：登入、地圖清單、開放／關閉、儲存／刪除自訂地圖 ----------
+const jsonOut = (s, code, obj, extra) => { s.writeHead(code, { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store', ...(extra || {}) }); s.end(JSON.stringify(obj)); };
+const getCookie = (q, k) => { const m = ('; ' + (q.headers.cookie || '')).match(new RegExp('; ' + k + '=([^;]*)')); return m ? m[1] : ''; };
+const isAdmin = (q) => { const t = getCookie(q, 'adm'), e = SESS.get(t); if (!e || e < Date.now()) { SESS.delete(t); return false; } return true; };
+const readJson = (q, cb) => {
+  let n = 0; const b = [];
+  q.on('data', (c) => { n += c.length; if (n > 1e6) q.destroy(); else b.push(c); });
+  q.on('end', () => { let o = null; try { o = JSON.parse(Buffer.concat(b).toString('utf8')); } catch (e) { /* 壞掉的 JSON */ } cb(o); });
+};
+const clientIp = (q) => String(q.headers['x-forwarded-for'] || q.socket.remoteAddress || '').split(',')[0].trim();
+const busyMaps = () => new Set(Object.values(rooms).filter((r) => r.started).map((r) => r.mapId));   // 進行中的遊戲正在用的地圖：不能改、不能刪（會讓畫面對不上）
+function afterMapChange() {   // 存檔後：版本號 +1、還在組隊的房間若選到已關閉／刪除的地圖就換成預設地圖，並通知所有人更新
+  STORE.ver++; saveStore();
+  const ok = new Set(mapList().map((x) => x.id)), dm = defaultMap();
+  for (const r of Object.values(rooms)) { if (!r.started && !ok.has(r.mapId)) r.mapId = dm; try { broadcast(r); } catch (e) { console.error(e); } }
+}
+function adminApi(q, s, url) {
+  const post = q.method === 'POST';
+  if (post && !String(q.headers['content-type'] || '').includes('application/json')) return jsonOut(s, 415, { err: '格式不正確' });
+  if (url === '/admin/api/login' && post) {
+    const ip = clientIp(q), f = FAILS.get(ip) || { n: 0, t: 0 }, fresh = Date.now() - f.t < 600000;
+    if (fresh && f.n >= 5) return jsonOut(s, 429, { err: '嘗試次數太多，請 10 分鐘後再試' });
+    return readJson(q, (b) => {
+      const ok = b && typeof b.password === 'string' && crypto.timingSafeEqual(sha(b.password), sha(ADMIN_PW));
+      if (!ok) { FAILS.set(ip, { n: (fresh ? f.n : 0) + 1, t: Date.now() }); return jsonOut(s, 401, { err: '密碼不正確' }); }
+      FAILS.delete(ip);
+      const tok = crypto.randomBytes(24).toString('hex'); SESS.set(tok, Date.now() + 8 * 3600e3);
+      jsonOut(s, 200, { ok: true }, { 'Set-Cookie': 'adm=' + tok + '; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=28800' });
+    });
+  }
+  if (!isAdmin(q)) return jsonOut(s, 401, { err: '請先登入' });
+  if (url === '/admin/api/me') return jsonOut(s, 200, { ok: true });
+  if (url === '/admin/api/logout' && post) { SESS.delete(getCookie(q, 'adm')); return jsonOut(s, 200, { ok: true }, { 'Set-Cookie': 'adm=; Path=/admin; HttpOnly; Max-Age=0' }); }
+  if (url === '/admin/api/maps') {
+    const maps = mapEval('MAP.ALL.map(d => ({ id: d.id, name: d.name, desc: d.desc, custom: d.custom, hidden: d.hidden, tiles: d.shape.length }))');
+    return jsonOut(s, 200, { maps, busy: [...busyMaps()] });
+  }
+  if (url === '/admin/api/map') {
+    const id = new URL(q.url, 'http://x').searchParams.get('id') || '', d = mapEval('MAP.exportDef(JSON.parse(__a))', id);
+    return d ? jsonOut(s, 200, d) : jsonOut(s, 404, { err: '找不到這張地圖' });
+  }
+  if (!post) return jsonOut(s, 404, { err: 'not found' });
+  return readJson(q, (b) => {
+    if (!b || typeof b !== 'object') return jsonOut(s, 400, { err: '資料格式不正確' });
+    if (url === '/admin/api/toggle') {
+      const all = mapEval('MAP.ALL.map(d => d.id)'), id = String(b.id || '');
+      if (!all.includes(id)) return jsonOut(s, 404, { err: '找不到這張地圖' });
+      const hidden = new Set(STORE.hidden); if (b.enabled) hidden.delete(id); else hidden.add(id);
+      if (all.every((x) => hidden.has(x))) return jsonOut(s, 400, { err: '至少要保留一張開放的地圖' });
+      STORE.hidden = [...hidden].filter((x) => all.includes(x));
+      afterMapChange(); return jsonOut(s, 200, { ok: true });
+    }
+    if (url === '/admin/api/save') {
+      const def = b.def, id = def && String(def.id || '');
+      if (!def || typeof def !== 'object') return jsonOut(s, 400, { err: '資料格式不正確' });
+      const exists = Object.prototype.hasOwnProperty.call(STORE.custom, id);
+      if (b.isNew && (exists || mapEval('MAP.ALL.some(d => d.id === JSON.parse(__a))', id))) return jsonOut(s, 409, { err: '這個地圖代號已經有人用了，請換一個' });
+      if (!b.isNew && !exists) return jsonOut(s, 404, { err: '找不到要修改的自訂地圖' });
+      if (b.isNew && Object.keys(STORE.custom).length >= 30) return jsonOut(s, 400, { err: '自訂地圖最多 30 張' });
+      if (!b.isNew && busyMaps().has(id)) return jsonOut(s, 409, { err: '有進行中的遊戲正在使用這張地圖，請等遊戲結束再修改' });
+      const c = mapEval('MAP.check(JSON.parse(__a))', def);
+      if (c.errors.length) return jsonOut(s, 400, { err: '地圖有問題，還不能儲存', errors: c.errors });
+      STORE.custom[id] = c.clean;
+      afterMapChange(); return jsonOut(s, 200, { ok: true, id, warnings: c.warnings });
+    }
+    if (url === '/admin/api/delete') {
+      const id = String(b.id || '');
+      if (!Object.prototype.hasOwnProperty.call(STORE.custom, id)) return jsonOut(s, 404, { err: '只能刪除自訂地圖' });
+      if (busyMaps().has(id)) return jsonOut(s, 409, { err: '有進行中的遊戲正在使用這張地圖，請等遊戲結束再刪除' });
+      delete STORE.custom[id]; STORE.hidden = STORE.hidden.filter((x) => x !== id);
+      afterMapChange(); return jsonOut(s, 200, { ok: true });
+    }
+    jsonOut(s, 404, { err: 'not found' });
+  });
+}
+
 const srv = http.createServer((q, s) => {
   const url = q.url.split('?')[0], im = url.match(/^\/img\/([pw])(\d+)\.png$/);
+  if (url === '/map.js') { s.writeHead(200, { 'Content-Type': 'text/javascript;charset=utf-8', 'Cache-Control': 'no-cache' }); return s.end(mapSrc()); }   // 帶著目前自訂地圖的 map.js
+  if (url === '/maps.json') return jsonOut(s, 200, JSON.parse(extraJson()));   // 瀏覽器發現地圖有變動時重新抓這個
+  if (url === '/admin' || url === '/admin/') { s.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' }); return s.end(rd('admin.html')); }
+  if (url.startsWith('/admin/api/')) return adminApi(q, s, url);
   if (im && (im[1] === 'w' || +im[2] < picCount())) {
     let f; try { f = img(+im[2], im[1]); } catch (e) { s.writeHead(404); return s.end('not found'); }
     if (q.headers['if-none-match'] === f.tag) { s.writeHead(304, { ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(); }
     s.writeHead(200, { 'Content-Type': 'image/png', ETag: f.tag, 'Cache-Control': 'no-cache' }); return s.end(f.b);
+  }
+  const sm = url.match(/^\/sound\/([\w.-]+\.mp3)$/);   // 音效檔（支援 Range，Safari 播放需要）
+  if (sm) {
+    const fp = path.join(__dirname, 'sound', sm[1]);
+    fs.stat(fp, (err, st) => {
+      if (err || !st.isFile()) { s.writeHead(404); return s.end(); }
+      const hd = { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' }, rg = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range || '');
+      if (rg && (rg[1] !== '' || rg[2] !== '')) {
+        const a = rg[1] === '' ? st.size - +rg[2] : +rg[1], b = rg[1] === '' || rg[2] === '' ? st.size - 1 : Math.min(+rg[2], st.size - 1);
+        if (!(a >= 0 && a <= b && a < st.size)) { s.writeHead(416, { 'Content-Range': 'bytes */' + st.size }); return s.end(); }
+        s.writeHead(206, { ...hd, 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size, 'Content-Length': b - a + 1 });
+        return fs.createReadStream(fp, { start: a, end: b }).pipe(s);
+      }
+      s.writeHead(200, { ...hd, 'Content-Length': st.size });
+      fs.createReadStream(fp).pipe(s);
+    });
+    return;
   }
   const p = PAGES[url];
   if (!p) { s.writeHead(404); return s.end('not found'); }
@@ -263,7 +381,7 @@ setInterval(() => {
         const os = r.seats[+ev(r, 'offer?offer.to:-1')];   // 被提出交易的是 AI／暫離／離線的玩家：由 AI 代為回應
         if (os && (os.ai || os.away || (!os.ws && now - os.off > 20000))) ev(r, os.ai ? 'aiRespond(true)' : 'aiRespond()');
         if (ev(r, '!!auc')) r.seats.forEach((x, k) => { if (x.ai || x.away || (!x.ws && now - x.off > 20000)) ev(r, `aiAuction(${k})`); });   // 拍賣中：AI／代打座位自己決定要不要競標
-        const s = r.seats[+ev(r, 'turn')];
+        const s = r.seats[+ev(r, '(need && need.who >= 0) ? need.who : turn')];   // 湊錢中：由需要付款的座位處理（拍賣得標者不一定是回合玩家）
         if (s && (s.ai || s.away || (!s.ws && now - s.off > 20000))) ev(r, 'aiStep()'); // AI 座位、暫時離開、或離線超過 20 秒：由 AI 代打
       }
       ev(r, 'aucTick()');   // 拍賣：時間到就結算這一時段

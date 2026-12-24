@@ -25,6 +25,7 @@ function safeAct(fn, a, ex) {
   if (fn === 'aucBid') return aucBid(who);   // 拍賣：任何人（賣方除外，由 aucBid 判斷）都可以競標
   if (fn === 'offerAccept' || fn === 'offerDecline') { if (!offer || who !== offer.to) return; }
   else if (fn === 'offerCancel') { if (!offer || who !== offer.from) return; }
+  else if (m === 'need' && MODAL_FN.need.includes(fn)) { if (!need || who !== need.who) return; }   // 賣股票補差額：由需要付款的人操作（拍賣得標者不一定是回合玩家）
   else if (who !== turn) return;
   switch (fn) {
     case 'roll': return roll();
@@ -69,11 +70,12 @@ function aiStep() {
   if (alloc) return allocOk();
   if (ask) return askPick(Math.random() * ask.opts.length | 0);
   if (need) {
-    if (p.cash >= need.amount) return confirmNeed();
-    const r = proNew(i) ? proSellPick(i) : RK.find((x) => p.st[x] > 0);
+    const w = need.who, q = P[w];   // 付款的人（拍賣得標者不一定是回合玩家）
+    if (q.cash >= need.amount) return confirmNeed();
+    const r = proNew(w) ? proSellPick(w) : RK.find((x) => q.st[x] > 0);
     if (r) return sellEnough(r);
-    const ls = lands(i).sort((x, y) => landVal(x) - landVal(y));
-    if (ls.length) return sellLand(ls[0].id);
+    const ls = lands(w).sort((x, y) => landVal(x) - landVal(y));
+    if (ls.length && !need.noLand) return sellLand(ls[0].id);
     return need.forced ? confirmNeed() : cancelNeed();
   }
   if (extraOn) return aiTrade() || closeExtra();

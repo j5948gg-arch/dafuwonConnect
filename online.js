@@ -1,4 +1,5 @@
 // 瀏覽器端：畫面沿用 engine.js 的 render()，狀態由伺服器推送，動作送回伺服器執行。
+let MAPS_BUSY = false, ROOM_MAP = null;   // 後台改了地圖（版本號不同）時，重新抓 /maps.json；ROOM_MAP＝房間目前的地圖代號
 let SRVOFF = 0, ws, ROOM = null, SEATS = [], HOST = 0, STARTED = false, DRAW = null, LRULES = {};
 const token = localStorage.wm_token || (localStorage.wm_token = Math.random().toString(36).slice(2) + Date.now().toString(36));
 const tx = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ token, ...o }));
@@ -20,7 +21,7 @@ confirmNeed = () => rpc('confirmNeed'); cancelNeed = () => rpc('cancelNeed');
 
 const setRule = (k, v) => tx({ t: 'rules', rules: { ...LRULES, [k]: v } });
 function applyState(s) {
-  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
+  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, sfx, sfxSeq, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
   applyLocale();   // 台灣地名版：依伺服器的規則切換地名
 }
 function connect() {
@@ -33,7 +34,16 @@ function connect() {
     if (m.t === 'notice') return toast(m.msg);
     if (m.t === 'none') { ROOM = null; STARTED = false; DRAW = null; return view(); }
     DRAW = m.draw || null;
-    if (m.map && MAP.id !== m.map) { MAP.use(m.map); relayout(); const bd = $('#bd'); if (bd) bd.innerHTML = ''; }   // 房間選的地圖（換地圖後重畫棋盤）
+    if (m.map) ROOM_MAP = m.map;
+    if (m.mver !== undefined && m.mver !== MAP.extraVer && !MAPS_BUSY) {   // 管理者在後台新增／修改／開關了地圖：抓最新的地圖資料，重畫畫面
+      MAPS_BUSY = true;
+      fetch('/maps.json').then((r) => r.json()).then((ex) => {
+        MAP.setExtra(ex); MAPS_BUSY = false;
+        if (ROOM_MAP && MAP.id !== ROOM_MAP && MAP.ALL.some((d) => d.id === ROOM_MAP)) { MAP.use(ROOM_MAP); relayout(); const bd = $('#bd'); if (bd) bd.innerHTML = ''; }
+        view();
+      }).catch(() => { MAPS_BUSY = false; });
+    }
+    if (m.map && MAP.id !== m.map && MAP.ALL.some((d) => d.id === m.map)) { MAP.use(m.map); relayout(); const bd = $('#bd'); if (bd) bd.innerHTML = ''; }   // 房間選的地圖（換地圖後重畫棋盤）
     if (m.walks) MAP.setWalk(m.walks);   // 有走路動畫的棋子與設定，以伺服器 img 資料夾為準
     if (m.pics && MAP.PIC_NAMES.length !== m.pics) MAP.setPicCount(m.pics);   // 棋子圖片張數以伺服器 img 資料夾為準
     if (m.now) SRVOFF = m.now - Date.now();   // 伺服器與本機的時間差（拍賣倒數用）
@@ -69,7 +79,7 @@ function lobbyHtml() {
     ? `<button onclick="tx({t:'ai'})" ${full ? 'disabled' : ''}>加入 1 個 AI</button><button onclick="tx({t:'aipro'})" ${full ? 'disabled' : ''}>加入高階 AI</button><button onclick="tx({t:'fillai'})" ${full ? 'disabled' : ''}>補滿 AI</button><button onclick="tx({t:'rmai'})">移除 AI</button><br>
        <button class="big" onclick="tx({t:'start'})" ${full ? '' : 'disabled'}>開始遊戲</button>${full ? '' : '<div style="font-size:12px">需滿 4 人才能開始，不足的位置可用 AI 補滿</div>'}`
     : '<div class="hint">等待房主開始遊戲…</div>';
-  const curMap = (MAP.LIST.find((d) => d.id === MAP.id) || {}).name || '';
+  const curMap = (MAP.ALL.find((d) => d.id === MAP.id) || {}).name || '';
   const mapBox = `<details class="box" ${MAP_OPEN ? 'open' : ''} ontoggle="MAP_OPEN=this.open"><summary style="cursor:pointer"><b>地圖：${curMap}</b>${isHost ? '（房主選擇；點此展開／收起）' : '（由房主決定；點此展開查看）'}</summary>`
     + MAP.LIST.map((d) => `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:4px"><input type="radio" name="mp" ${MAP.id === d.id ? 'checked' : ''} ${isHost ? '' : 'disabled'} onchange="tx({t:'map',id:'${d.id}'})"> <span style="flex:1;min-width:0"><b>${d.name}</b><div style="font-size:12px">${d.desc}</div></span>${mapShape(d)}</label>`).join('') + `</details>`;
   const winSel = `<select ${isHost ? '' : 'disabled'} onchange="setRule('win',+this.value)">${WIN_CHOICES.map((v) => `<option value="${v}" ${(+LRULES.win || WIN_CHOICES[0]) === v ? 'selected' : ''}>${v.toLocaleString()}${v === WIN_CHOICES[0] ? '（預設）' : ''}</option>`).join('')}</select>`;
@@ -153,7 +163,8 @@ function view() {
   const mine = turn === ME && !away();
   const inOffer = offer && (ME === offer.to || ME === offer.from) && !away();   // 交易進行中：只有交易雙方能在彈窗上操作
   document.querySelectorAll('.wrap').forEach((e) => e.classList.toggle('wait', offer || auc ? true : !mine));
-  document.querySelectorAll('#md').forEach((e) => e.classList.toggle('wait', auc ? false : offer ? !inOffer : !mine));   // 拍賣：所有人都能在彈窗上按競標
+  const modalMine = need ? need.who === ME && !away() : mine;   // 賣股票補差額的視窗：只有需要付款的人能操作（拍賣得標者不一定是回合玩家）
+  document.querySelectorAll('#md').forEach((e) => e.classList.toggle('wait', auc ? false : offer ? !inOffer : !modalMine));   // 拍賣：所有人都能在彈窗上按競標
   $('#st').innerHTML = `房號 ${ROOM}｜你是 <b style="color:${C[ME]}">${pn(ME)}</b>｜` +
     (phase === 'over' ? '遊戲結束 ' + (ME === HOST ? '<button onclick="tx({t:\'rematch\'})">回到大廳再來一局</button>' : '')
       : away() ? '<b class="hint">你已暫時離開，AI 正在代打。準備好了就按右邊的「關閉 AI，接手操作」</b>'

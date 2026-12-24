@@ -292,6 +292,116 @@
 
   const DEFS = { classic: CLASSIC, classic2: CLASSIC2, heart: HEART, arrow: ARROW, bullet: BULLET, butterfly: BUTTERFLY, shield: SHIELD };
 
+  // ======== 自訂地圖（後台地圖編輯器存的資料）========
+  // 伺服器會在 map.js 前面注入 __MAPS_EXTRA = { custom: { 代號: 地圖資料 }, hidden: [被關閉的地圖代號], ver: 版本號 }。
+  // 地圖資料格式（編輯器格式）：{ id, name, desc, tiles:[{type,x,y,name?,region?,price?,gem?}], links:[[x1,y1,x2,y2],…] }
+  // type：land 土地（要 name、region、price）、start 起點、stock 股市、gem 寶石（要 gem）、lotto 樂透、rest 休、fate 命運。
+  const EXTRA = typeof __MAPS_EXTRA !== 'undefined' ? __MAPS_EXTRA : null;
+  const BUILTIN = Object.keys(DEFS);
+  const HIDDEN = new Set();
+  const TILE_TYPES = ['land', 'start', 'stock', 'gem', 'lotto', 'rest', 'fate'];
+  const LAND_COUNT = 4;   // 每個地區固定 4 塊土地（台灣地名版、指數、獨佔規則都以此為前提）
+  // 檢查（並整理）一份地圖資料：回傳 { errors, warnings, clean }。編輯器與伺服器共用同一份規則。
+  function check(def) {
+    const E = [], W = [], isInt = Number.isInteger, d = def && typeof def === 'object' ? def : {};
+    const id = String(d.id || ''), name = String(d.name || '').trim(), desc = String(d.desc || '').trim();
+    if (!/^[a-z0-9_]{1,24}$/.test(id)) E.push('地圖代號只能是 1～24 個小寫英文字母、數字或底線');
+    else if (BUILTIN.includes(id)) E.push('地圖代號和內建地圖重複');
+    if (!name || name.length > 10) E.push('地圖名稱需要 1～10 個字');
+    if (desc.length > 80) E.push('說明最多 80 個字');
+    const raw = Array.isArray(d.tiles) ? d.tiles : [], tiles = [], at2 = {};
+    if (raw.length < 8) E.push('至少要有 8 個格子');
+    if (raw.length > 60) E.push('最多 60 個格子');
+    raw.slice(0, 60).forEach((t) => {
+      if (!t || !TILE_TYPES.includes(t.type) || !isInt(t.x) || !isInt(t.y) || t.x < 0 || t.y < 0 || t.x > 29 || t.y > 29) { E.push('有格子的資料不正確'); return; }
+      const k = t.x + ',' + t.y;
+      if (at2[k] !== undefined) { E.push('座標 (' + t.x + ',' + t.y + ') 有兩個格子'); return; }
+      const c = { type: t.type, x: t.x, y: t.y };
+      if (t.type === 'land') {
+        c.name = String(t.name || '').trim(); c.region = t.region; c.price = t.price;
+        if (!c.name || c.name.length > 6) E.push('土地名稱需要 1～6 個字（座標 ' + k + '）');
+        if (!REGIONS[c.region]) E.push('土地「' + c.name + '」還沒有選地區');
+        if (!isInt(c.price) || c.price < 100 || c.price > 3000 || c.price % 10) E.push('土地「' + c.name + '」的地價需要是 100～3000 之間、個位數為 0 的整數');
+      }
+      if (t.type === 'gem') { c.gem = t.gem; if (!GEMS[c.gem]) E.push('有寶石格沒有選顏色'); }
+      at2[k] = tiles.length; tiles.push(c);
+    });
+    const label = (t) => (t.type === 'land' ? t.name : t.type === 'gem' ? (GEMS[t.gem] || {}).name || '寶石' : { start: '起點', stock: '股市', lotto: '樂透', rest: '休', fate: '命運' }[t.type]) + '(' + t.x + ',' + t.y + ')';
+    // 連線：兩格之間最多相隔 3 格（內建地圖有些會跳過一個空位連線）
+    const adj = tiles.map(() => new Set()), seenL = new Set(), links = [];
+    (Array.isArray(d.links) ? d.links : []).slice(0, 600).forEach((l) => {
+      if (!Array.isArray(l) || l.length !== 4 || !l.every(isInt)) { E.push('有連線的資料不正確'); return; }
+      const a = at2[l[0] + ',' + l[1]], b = at2[l[2] + ',' + l[3]];
+      if (a === undefined || b === undefined || a === b) { E.push('有連線接到不存在的格子'); return; }
+      if (Math.max(Math.abs(l[0] - l[2]), Math.abs(l[1] - l[3])) > 3) { E.push('連線太長（最多跨 3 格）：' + label(tiles[a]) + ' ↔ ' + label(tiles[b])); return; }
+      const k = Math.min(a, b) + '-' + Math.max(a, b);
+      if (seenL.has(k)) return;
+      seenL.add(k); adj[a].add(b); adj[b].add(a); links.push([l[0], l[1], l[2], l[3]]);
+    });
+    tiles.forEach((t, i) => { if (adj[i].size < 2) E.push(label(t) + ' 只有 ' + adj[i].size + ' 條連線（每格至少要連 2 格，否則走到這裡會卡住）'); });
+    if (tiles.length) {   // 全部連成一塊
+      const seen = new Set([0]), q = [0];
+      while (q.length) { const u = q.pop(); adj[u].forEach((v) => { if (!seen.has(v)) { seen.add(v); q.push(v); } }); }
+      if (seen.size < tiles.length) E.push('地圖沒有全部連在一起（有 ' + (tiles.length - seen.size) + ' 格走不到）');
+    }
+    const cnt = (f) => tiles.filter(f).length;
+    const ns = cnt((t) => t.type === 'start');
+    if (ns < 1) E.push('需要至少 1 個起點'); else if (ns > 4) E.push('起點最多 4 個');
+    Object.keys(REGIONS).forEach((r) => { const n = cnt((t) => t.type === 'land' && t.region === r); if (n !== LAND_COUNT) E.push(REGIONS[r].name + ' 需要剛好 ' + LAND_COUNT + ' 塊土地（目前 ' + n + '）'); });
+    const lnames = tiles.filter((t) => t.type === 'land').map((t) => t.name);
+    if (new Set(lnames).size !== lnames.length) E.push('土地名稱不能重複');
+    Object.keys(GEMS).forEach((g) => { const n = cnt((t) => t.type === 'gem' && t.gem === g); if (n !== 1) E.push(GEMS[g].name + ' 需要剛好 1 顆（目前 ' + n + '）'); });
+    if (!cnt((t) => t.type === 'stock')) W.push('沒有股市格：玩家只能在經過起點、抽到牌時買賣股票');
+    if (!cnt((t) => t.type === 'lotto')) W.push('沒有樂透格');
+    if (E.length > 40) E.length = 40;
+    // 整理：座標平移到從 0 開始
+    const mx = tiles.length ? Math.min(...tiles.map((t) => t.x)) : 0, my = tiles.length ? Math.min(...tiles.map((t) => t.y)) : 0;
+    const ct = tiles.map((t) => ({ ...t, x: t.x - mx, y: t.y - my })), cl = links.map((l) => [l[0] - mx, l[1] - my, l[2] - mx, l[3] - my]);
+    const bounds = { x0: 0, x1: ct.length ? Math.max(...ct.map((t) => t.x)) : 0, y0: 0, y1: ct.length ? Math.max(...ct.map((t) => t.y)) : 0 };
+    return { errors: E, warnings: W, clean: { id, name, desc, tiles: ct, links: cl, bounds } };
+  }
+  // 編輯器格式 → 遊戲用的地圖定義（第一格一定是起點）
+  function fromData(d) {
+    const mk = (t) => {
+      switch (t.type) {
+        case 'land': return L(t.name, t.x, t.y, t.region, t.price);
+        case 'start': return START(t.x, t.y);
+        case 'stock': return S(t.x, t.y);
+        case 'gem': return G(t.gem, t.x, t.y, null);
+        case 'lotto': return LOT(t.x, t.y);
+        case 'rest': return REST(t.x, t.y);
+        case 'fate': return FATE(t.x, t.y);
+        default: throw new Error('bad tile type');
+      }
+    };
+    const tiles = d.tiles.map(mk), si = tiles.findIndex((t) => t.type === 'start');
+    if (si > 0) tiles.unshift(...tiles.splice(si, 1));
+    return { id: d.id, name: d.name, desc: d.desc || '', bounds: d.bounds, panels: 'center', tiles, links: d.links, tris: [], custom: true };
+  }
+  // 遊戲裡的地圖 → 編輯器格式（座標平移到從 0 開始；三角岔路規則編輯器不支援，會被略過）
+  function exportDef(id) {
+    const d = DEFS[id]; if (!d) return null;
+    const mx = Math.min(...d.tiles.map((t) => t.x)), my = Math.min(...d.tiles.map((t) => t.y));
+    return {
+      id: d.id, name: d.name, desc: d.desc, builtin: BUILTIN.includes(id), hasTris: !!(d.tris && d.tris.length),
+      tiles: d.tiles.map((t) => ({ type: t.type, x: t.x - mx, y: t.y - my, ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}) })),
+      links: d.links.map((l) => [l[0] - mx, l[1] - my, l[2] - mx, l[3] - my]),
+    };
+  }
+  // 載入／更新自訂地圖與「哪些地圖被關閉」，並重建地圖清單（LIST＝開放中的；ALL＝全部，含已關閉的）
+  function registerExtra(ex) {
+    Object.keys(DEFS).forEach((k) => { if (!BUILTIN.includes(k)) delete DEFS[k]; });
+    HIDDEN.clear();
+    if (ex) {
+      Object.values(ex.custom || {}).forEach((def) => { try { const c = check(def); if (!c.errors.length) DEFS[c.clean.id] = fromData(c.clean); } catch (e) { /* 壞掉的自訂地圖略過 */ } });
+      (ex.hidden || []).forEach((h) => HIDDEN.add(h));
+    }
+    const info = (d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, custom: !!d.custom, hidden: HIDDEN.has(d.id), shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) });
+    MAP.ALL = Object.values(DEFS).map(info);
+    MAP.LIST = MAP.ALL.filter((x) => !x.hidden);
+    MAP.extraVer = ex ? ex.ver : undefined;
+  }
+
   // ---- 台灣地名版：就地改地區名稱與土地名稱（依各區土地在地圖定義中的順序對應）----
   const TW = {
     regions: { africa: '台北市', oceania: '新北市', asia: '台南市', america: '高雄市', europe: '台中市' },
@@ -375,6 +485,8 @@
   const IMPACT = { buyLand: 0.02, upgrade: 0.015, sellLand: 0.05, buyout: 0.02, toll: 0.02, perShare: 0.0005 };
 
   const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, setPicCount, WALK, setWalk, PIC_VER, PALETTE };
+  Object.assign(MAP, { check, exportDef, setExtra: registerExtra, BUILTIN, TILE_TYPES, LAND_COUNT });
+  registerExtra(EXTRA);
   use(typeof __MAPID === 'string' ? __MAPID : 'classic');   // 伺服器為每一局指定地圖（__MAPID）；瀏覽器預設經典，進房間後依房間設定切換
   if (typeof module !== 'undefined') module.exports = MAP;
   else window.MAP = MAP;
