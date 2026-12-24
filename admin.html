@@ -139,7 +139,7 @@ ul.chk{margin:4px 0 0;padding-left:18px}ul.chk li{margin:2px 0}
 'use strict';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const REG = MAP.REGIONS, GEMS = MAP.GEMS, RKEYS = Object.keys(REG), GKEYS = Object.keys(GEMS);
+const REG = MAP.REGIONS, GEMS = MAP.GEMS, COS = MAP.COMPANIES, CKEYS = Object.keys(MAP.COMPANIES), RKEYS = Object.keys(REG), GKEYS = Object.keys(GEMS);
 const CELL = 68, PAD = 14, TS = 60;
 
 /* ---------- API ---------- */
@@ -184,7 +184,7 @@ const confirmLeave = () => !dirty || confirm('目前的修改還沒有儲存，�
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- 編輯器資料 ---------- */
-let UID = 1, tool = 'select', opt = { region: 'asia', gem: 'ruby' }, sel = null, linkFrom = null;
+let UID = 1, tool = 'select', opt = { region: 'asia', gem: 'ruby', co: 'JEW' }, sel = null, linkFrom = null;
 const T = (id) => cur.tiles.find((t) => t.id === id);
 const at = (c, r) => cur.tiles.find((t) => t.col === c && t.row === r);
 const lk = (a, b) => (a < b ? a + '-' + b : b + '-' + a);
@@ -198,7 +198,7 @@ function fromDef(d, isNew) {   // 編輯器格式（y 向上）→ 編輯用（r
   const maxY = Math.max(0, ...d.tiles.map((t) => t.y)), maxX = Math.max(0, ...d.tiles.map((t) => t.x));
   const c = { id: d.id, name: d.name, desc: d.desc || '', isNew: !!isNew, builtin: !!d.builtin, hasTris: !!d.hasTris, tiles: [], links: new Set(), cols: Math.min(30, Math.max(9, maxX + 2)), rows: Math.min(30, Math.max(9, maxY + 2)) };
   const idOf = {};
-  d.tiles.forEach((t) => { const tt = { id: UID++, col: t.x, row: maxY - t.y, type: t.type, name: t.name || '', region: t.region || null, price: t.price || 0, gem: t.gem || null }; c.tiles.push(tt); idOf[t.x + ',' + t.y] = tt.id; });
+  d.tiles.forEach((t) => { const tt = { id: UID++, col: t.x, row: maxY - t.y, type: t.type, name: t.name || '', region: t.region || null, price: t.price || 0, gem: t.gem || null, co: t.co || null }; c.tiles.push(tt); idOf[t.x + ',' + t.y] = tt.id; });
   d.links.forEach((l) => { const a = idOf[l[0] + ',' + l[1]], b = idOf[l[2] + ',' + l[3]]; if (a !== undefined && b !== undefined && a !== b) c.links.add(lk(a, b)); });
   return c;
 }
@@ -206,7 +206,7 @@ function toDef(flip) {   // flip＝true：存檔用（y 向上，和遊戲一致
   const mr = cur.rows - 1, Y = (t) => (flip ? mr - t.row : t.row);
   return {
     id: cur.id, name: cur.name, desc: cur.desc,
-    tiles: cur.tiles.map((t) => ({ type: t.type, x: t.col, y: Y(t), ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}) })),
+    tiles: cur.tiles.map((t) => ({ type: t.type, x: t.col, y: Y(t), ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}), ...(t.type === 'company' ? { co: t.co } : {}) })),
     links: [...cur.links].map((k) => { const [a, b] = k.split('-').map(Number), A = T(a), B = T(b); return [A.col, Y(A), B.col, Y(B)]; }),
   };
 }
@@ -232,30 +232,33 @@ const ro = () => !cur || cur.builtin;
 const mark = () => { dirty = true; };
 
 /* ---------- 工具列 ---------- */
-const TOOLS = [['select', '👆 選取／移動'], ['land', '🏠 土地'], ['start', '🏁 起點'], ['stock', '📈 股市'], ['gem', '💎 寶石'], ['lotto', '🎟️ 樂透'], ['rest', '💤 休'], ['fate', '🔮 命運'], ['link', '🔗 連線'], ['erase', '🧹 刪除格子']];
+const TOOLS = [['select', '👆 選取／移動'], ['land', '🏠 土地'], ['start', '🏁 起點'], ['stock', '📈 股市'], ['gem', '💎 寶石'], ['lotto', '🎟️ 樂透'], ['rest', '💤 休'], ['fate', '🔮 命運'], ['company', '🏢 公司'], ['link', '🔗 連線'], ['erase', '🧹 刪除格子']];
 const HINTS = {
   select: '點格子可選取並在右邊修改；拖曳格子可移到別的空位（連線會跟著走）。',
   link: '依序點兩個格子來「連／斷」它們的連線（再點一次斷開）；連完會接著從第二個格子繼續，方便一路點下去。Esc 結束。兩格之間最多相隔 3 格。',
   erase: '點格子就刪除它（連線一起刪）。',
   land: '點空格放土地：每個地區要剛好 4 塊。名稱和地價會自動帶入，可在右邊修改。',
   start: '點空格放起點：至少 1 個，最多 4 個。', stock: '點空格放股市。', gem: '點空格放寶石：紅、藍、綠、黃各剛好 1 顆。',
+  company: '點空格放公司格（四間公司各最多 1 個）：玩家停下要付營業費給公司，持股最多的人當董事長。',
   lotto: '點空格放樂透。', rest: '點空格放「休」（停在這格期間，自己的土地別人踩到免過路費）。', fate: '點空格放命運（停下就隨機發生一張牌的效果）。',
 };
 function drawTools() {
   const r = ro();
   let h = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}" ${r && k !== 'select' ? 'disabled' : ''}>${n}</button>`).join('');
   if (tool === 'land') h += `<span class="sep"></span><select id="oReg">${RKEYS.map((k) => `<option value="${k}" ${opt.region === k ? 'selected' : ''}>${esc(REG[k].name)}</option>`).join('')}</select>`;
+  if (tool === 'company') h += `<span class="sep"></span><select id="oCo">${CKEYS.map((k) => `<option value="${k}" ${opt.co === k ? 'selected' : ''}>${esc(COS[k].icon + ' ' + COS[k].name)}</option>`).join('')}</select>`;
   if (tool === 'gem') h += `<span class="sep"></span><select id="oGem">${GKEYS.map((k) => `<option value="${k}" ${opt.gem === k ? 'selected' : ''}>${esc(GEMS[k].name)}</option>`).join('')}</select>`;
   $('#tools').innerHTML = h;
   document.querySelectorAll('#tools [data-tool]').forEach((b) => { b.onclick = () => { tool = b.dataset.tool; linkFrom = null; drawTools(); draw(); }; });
   const o1 = $('#oReg'); if (o1) o1.onchange = () => { opt.region = o1.value; };
   const o2 = $('#oGem'); if (o2) o2.onchange = () => { opt.gem = o2.value; };
+  const o3 = $('#oCo'); if (o3) o3.onchange = () => { opt.co = o3.value; };
   $('#toolHint').textContent = HINTS[tool] || '';
 }
 
 /* ---------- 畫布 ---------- */
 const FILL = { start: '#ffd24a', stock: '#d4d6da', lotto: '#fff0a6', rest: '#e8e3f7', fate: '#efe3ff' };
-const LABEL = { start: '🏁 起點', stock: '📈 股市', lotto: '🎟️ 樂透', rest: '💤 休', fate: '🔮 命運' };
+const LABEL = { company: '🏢 公司', start: '🏁 起點', stock: '📈 股市', lotto: '🎟️ 樂透', rest: '💤 休', fate: '🔮 命運' };
 const cxy = (c, r) => [PAD + c * CELL + CELL / 2, PAD + r * CELL + CELL / 2];
 function degs() { const d = {}; cur.tiles.forEach((t) => (d[t.id] = 0)); cur.links.forEach((k) => k.split('-').forEach((x) => d[+x]++)); return d; }
 function draw() {
@@ -265,12 +268,13 @@ function draw() {
   for (let r = 0; r < cur.rows; r++) for (let c = 0; c < cur.cols; c++) g += `<rect x="${PAD + c * CELL + 3}" y="${PAD + r * CELL + 3}" width="${CELL - 6}" height="${CELL - 6}" rx="8" fill="none" stroke="currentColor" stroke-opacity=".12"/>`;
   cur.links.forEach((k) => { const [a, b] = k.split('-').map(Number), A = T(a), B = T(b); if (!A || !B) return; const [x1, y1] = cxy(A.col, A.row), [x2, y2] = cxy(B.col, B.row); g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#7a7668" stroke-width="5" stroke-linecap="round"/>`; });
   cur.tiles.forEach((t) => {
-    const [x, y] = cxy(t.col, t.row), fill = t.type === 'land' ? (REG[t.region] ? REG[t.region].color : '#fff') : t.type === 'gem' ? (GEMS[t.gem] ? GEMS[t.gem].color : '#ccc') : FILL[t.type];
+    const [x, y] = cxy(t.col, t.row), fill = t.type === 'company' ? (COS[t.co] ? COS[t.co].color : '#888') : t.type === 'land' ? (REG[t.region] ? REG[t.region].color : '#fff') : t.type === 'gem' ? (GEMS[t.gem] ? GEMS[t.gem].color : '#ccc') : FILL[t.type];
     const bad = dg[t.id] < 2, isSel = sel === t.id, isFrom = linkFrom === t.id;
     g += `<g data-t="${t.id}" style="cursor:${ro() ? 'default' : tool === 'select' ? 'grab' : 'pointer'}">
       <rect x="${x - TS / 2}" y="${y - TS / 2}" width="${TS}" height="${TS}" rx="10" fill="${fill}" stroke="${isFrom ? '#2f6fdb' : isSel ? '#ff9f1a' : bad ? '#d9453f' : '#555'}" stroke-width="${isSel || isFrom ? 4 : bad ? 3 : 1.5}" ${bad && !isSel && !isFrom ? 'stroke-dasharray="5 3"' : ''}/>`;
     if (t.type === 'land') g += `<text x="${x}" y="${y - 3}" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${esc(t.name)}</text><text x="${x}" y="${y + 15}" text-anchor="middle" font-size="12" fill="#444">${t.price}</text>`;
     else if (t.type === 'gem') g += `<text x="${x}" y="${y - 2}" text-anchor="middle" font-size="18">💎</text><text x="${x}" y="${y + 16}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" stroke="#0004" stroke-width=".5">${esc((GEMS[t.gem] || {}).name || '寶石')}</text>`;
+    else if (t.type === 'company') g += `<text x="${x}" y="${y - 3}" text-anchor="middle" font-size="18">${esc((COS[t.co] || {}).icon || '🏢')}</text><text x="${x}" y="${y + 15}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${esc((COS[t.co] || {}).name || '公司')}</text>`;
     else g += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${LABEL[t.type]}</text>`;
     g += '</g>';
   });
@@ -306,10 +310,12 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null && !ro()) { e.preventDefault(); delTile(sel); }
 });
 function placeTile(c, r) {
-  const t = { id: UID++, col: c, row: r, type: tool, name: '', region: null, price: 0, gem: null };
+  const t = { id: UID++, col: c, row: r, type: tool, name: '', region: null, price: 0, gem: null, co: null };
   if (tool === 'land') {
     t.region = opt.region; const used = new Set(cur.tiles.filter((x) => x.type === 'land').map((x) => x.name)), p = pool()[t.region].find((x) => !used.has(x.name));
     if (p) { t.name = p.name; t.price = p.price; } else { let n = 1; while (used.has(REG[t.region].name + n)) n++; t.name = (REG[t.region].name + n).slice(0, 6); t.price = 1500; }
+  } else if (tool === 'company') {
+    const usedC = new Set(cur.tiles.filter((x) => x.type === 'company').map((x) => x.co)); t.co = !usedC.has(opt.co) ? opt.co : CKEYS.find((k) => !usedC.has(k)) || opt.co;
   } else if (tool === 'gem') {
     const used = new Set(cur.tiles.filter((x) => x.type === 'gem').map((x) => x.gem)); t.gem = !used.has(opt.gem) ? opt.gem : GKEYS.find((k) => !used.has(k)) || opt.gem;
   }
@@ -330,12 +336,13 @@ function drawInsp() {
   if (t.type === 'land') h += `<div class="row"><label>名稱</label><input id="pN" maxlength="6" value="${esc(t.name)}" ${d}></div>
     <div class="row"><label>地價</label><input id="pP" type="number" step="10" min="100" max="3000" value="${t.price}" ${d}></div>
     <div class="row"><label>地區</label><select id="pR" ${d}>${RKEYS.map((k) => `<option value="${k}" ${t.region === k ? 'selected' : ''}>${esc(REG[k].name)}</option>`).join('')}</select></div>`;
+  else if (t.type === 'company') h += `<div class="row"><label>公司</label><select id="pC" ${d}>${CKEYS.map((k) => `<option value="${k}" ${t.co === k ? 'selected' : ''}>${esc(COS[k].icon + ' ' + COS[k].name)}</option>`).join('')}</select></div><div class="hint">${esc((COS[t.co] || {}).rule || '')}</div>`;
   else if (t.type === 'gem') h += `<div class="row"><label>顏色</label><select id="pG" ${d}>${GKEYS.map((k) => `<option value="${k}" ${t.gem === k ? 'selected' : ''}>${esc(GEMS[k].name)}</option>`).join('')}</select></div>`;
   else h += `<div class="row"><label>類型</label><span>${LABEL[t.type]}</span></div>`;
   h += `<div class="row"><button class="dng" id="pD" ${d}>刪除這個格子</button></div>`;
   el.innerHTML = h;
   const bind = (id, fn) => { const x = $(id); if (x) x.oninput = x.onchange = () => { fn(x.value); mark(); draw(); drawCheck(); }; };
-  bind('#pN', (v) => (t.name = v.trim())); bind('#pP', (v) => (t.price = Math.round(+v || 0))); bind('#pR', (v) => (t.region = v)); bind('#pG', (v) => (t.gem = v));
+  bind('#pN', (v) => (t.name = v.trim())); bind('#pP', (v) => (t.price = Math.round(+v || 0))); bind('#pR', (v) => (t.region = v)); bind('#pG', (v) => (t.gem = v)); bind('#pC', (v) => (t.co = v));
   const pd = $('#pD'); if (pd) pd.onclick = () => delTile(t.id);
 }
 function drawCheck() {

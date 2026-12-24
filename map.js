@@ -21,6 +21,16 @@
   const G = (gem, x, y, region) => ({ name: GEMS[gem].name, x, y, type: 'gem', gem, region: null }); // 所有寶石格的標籤一律顯示「特殊」
   const BL = (name, x, y, icon, sub) => ({ name, x, y, type: 'blank', icon, sub });   // 空格（之後再加特殊玩法）：目前踩到沒有任何效果
   const FATE = (x, y) => ({ name: '命運', x, y, type: 'fate', icon: '🔮', sub: '隨機發生牌效果' });   // 命運格：停下就從 49 張牌隨機發生一張的效果（不翻牌、可重複；規則見 engine.js 的 fate()）
+  // ======== 公司系統：四間公司（規則見 engine.js 的「公司」區）========
+  // metric＝收費依據：flips 累積翻牌數／houses 持有土地的房屋等級總數／lands 持有土地數量／stocks 股票總市值（不含自家股票）
+  // 想換公司名稱、圖示、收費單價，只改這張表；地圖上用 CO(代號,x,y) 放公司格。
+  const COMPANIES = {
+    JEW: { code: 'JEW', name: '白林珠寶', stock: '白林股', icon: '💎', color: '#c2417c', metric: 'flips', rate: 300, rule: '每張翻牌 300 元' },
+    HOU: { code: 'HOU', name: '宏韋房屋', stock: '宏韋股', icon: '🏠', color: '#d9772b', metric: 'houses', rate: 200, rule: '每級房屋 200 元（E=1 … S=6）' },
+    LAN: { code: 'LAN', name: '萬鎮建設', stock: '萬鎮股', icon: '🏗️', color: '#2f7f6f', metric: 'lands', rate: 500, rule: '每塊土地 500 元' },
+    SEC: { code: 'SEC', name: '明睿證券', stock: '明睿股', icon: '🏦', color: '#3b5fb5', metric: 'stocks', rate: 0.05, rule: '股票總市值 5%（不含自家股票）' },
+  };
+  const CO = (key, x, y) => ({ name: COMPANIES[key].name, x, y, type: 'company', co: key, icon: COMPANIES[key].icon, sub: '公司' });   // 公司格：停下要付營業費給公司
   const START = (x, y) => ({ name: '起點', x, y, type: 'start' });
   const LOT = (x, y) => ({ name: '樂透', x, y, type: 'lotto', icon: '🎟️', sub: '每號 500 元' });   // 樂透格：停下可選號（規則見 engine.js 的樂透區）
   const REST = (x, y) => ({ name: '休', x, y, type: 'rest', icon: '💤', sub: '停留免收過路費' });  // 休息格：停在這格期間，自己的土地別人踩到免付過路費
@@ -290,7 +300,46 @@
     tris: [['日本', '命運', '法國'], ['斐濟', '樂透', '美國']],
   };
 
-  const DEFS = { classic: CLASSIC, classic2: CLASSIC2, heart: HEART, arrow: ARROW, bullet: BULLET, butterfly: BUTTERFLY, shield: SHIELD };
+  // ======== 地圖：公司（34 格） ========
+  // 8×7 方格圖（欄 0~7、列 0~6，列 0 在最上面；程式內 y = 6 − 列）。外圈 28 格繞一圈（四個角落是四間公司），
+  //   中線：上方起點 → 美國 → 墨西哥 → 休 → 加拿大 → 巴西 → 下方起點；休再往右接股市 → 樂透（樂透接到右側缺口的澳洲、法國）。
+  const cy6 = (row) => 6 - row;
+  const CP_LOOP = [
+    START(2, cy6(0)),                                                                  // 第一格必須是起點（上方）
+    L('埃及', 3, cy6(0), 'africa', 1800), L('南非', 4, cy6(0), 'africa', 1250), G('ruby', 5, cy6(0), null),
+    L('紐西蘭', 6, cy6(0), 'oceania', 1550), L('斐濟', 7, cy6(0), 'oceania', 1550),
+    CO('LAN', 7, cy6(1)),                                                              // 右上角：萬鎮建設
+    L('帛琉', 6, cy6(2), 'oceania', 1700), L('澳洲', 5, cy6(2), 'oceania', 1800), LOT(4, cy6(3)),
+    L('法國', 5, cy6(4), 'europe', 1600), L('德國', 6, cy6(4), 'europe', 1750),
+    CO('JEW', 7, cy6(5)),                                                              // 右下角：白林珠寶
+    L('英國', 7, cy6(6), 'europe', 1850), L('義大利', 6, cy6(6), 'europe', 1500), G('emerald', 5, cy6(6), null),
+    L('泰國', 4, cy6(6), 'asia', 1950), L('印度', 3, cy6(6), 'asia', 1400),
+    START(2, cy6(6)),                                                                  // 下方起點
+    L('日本', 1, cy6(6), 'asia', 1900),
+    CO('SEC', 0, cy6(6)),                                                              // 左下角：明睿證券
+    L('中國', 0, cy6(5), 'asia', 1650), G('sapphire', 0, cy6(4), null), FATE(0, cy6(3)), G('topaz', 0, cy6(2), null),
+    L('肯亞', 0, cy6(1), 'africa', 1450),
+    CO('HOU', 0, cy6(0)),                                                              // 左上角：宏韋房屋
+    L('奈及利亞', 1, cy6(0), 'africa', 1400),
+  ];
+  const CP_SPINE = [
+    L('美國', 2, cy6(1), 'america', 2000), L('墨西哥', 2, cy6(2), 'america', 1350), REST(2, cy6(3)),
+    L('加拿大', 2, cy6(4), 'america', 1450), L('巴西', 2, cy6(5), 'america', 1300),
+  ];
+  const CP_STOCK = S(3, cy6(3));
+  const CP_CHAIN = [[2, cy6(0)], ...CP_SPINE.map((t) => [t.x, t.y]), [2, cy6(6)]];
+  const COMPANY_MAP = {
+    id: 'company', name: '公司', desc: '34 格：外圈四個角落是四間公司（白林珠寶、宏韋房屋、萬鎮建設、明睿證券），踩到要付營業費；含兩個起點、休、股市、樂透、命運',
+    bounds: { x0: 0, x1: 7, y0: 0, y1: 6 }, panels: 'center',
+    tiles: [...CP_LOOP, ...CP_SPINE, CP_STOCK],
+    links: [
+      ...CP_LOOP.map((t, i) => [t.x, t.y, CP_LOOP[(i + 1) % CP_LOOP.length].x, CP_LOOP[(i + 1) % CP_LOOP.length].y]),
+      ...CP_CHAIN.slice(1).map((c, i) => [CP_CHAIN[i][0], CP_CHAIN[i][1], c[0], c[1]]),
+      [2, cy6(3), 3, cy6(3)], [3, cy6(3), 4, cy6(3)],   // 休 → 股市 → 樂透
+    ],
+    tris: [],
+  };
+  const DEFS = { classic: CLASSIC, classic2: CLASSIC2, heart: HEART, arrow: ARROW, bullet: BULLET, butterfly: BUTTERFLY, shield: SHIELD, company: COMPANY_MAP };
 
   // ======== 自訂地圖（後台地圖編輯器存的資料）========
   // 伺服器會在 map.js 前面注入 __MAPS_EXTRA = { custom: { 代號: 地圖資料 }, hidden: [被關閉的地圖代號], ver: 版本號 }。
@@ -299,7 +348,7 @@
   const EXTRA = typeof __MAPS_EXTRA !== 'undefined' ? __MAPS_EXTRA : null;
   const BUILTIN = Object.keys(DEFS);
   const HIDDEN = new Set();
-  const TILE_TYPES = ['land', 'start', 'stock', 'gem', 'lotto', 'rest', 'fate'];
+  const TILE_TYPES = ['land', 'start', 'stock', 'gem', 'lotto', 'rest', 'fate', 'company'];
   const LAND_COUNT = 4;   // 每個地區固定 4 塊土地（台灣地名版、指數、獨佔規則都以此為前提）
   // 檢查（並整理）一份地圖資料：回傳 { errors, warnings, clean }。編輯器與伺服器共用同一份規則。
   function check(def) {
@@ -324,9 +373,10 @@
         if (!isInt(c.price) || c.price < 100 || c.price > 3000 || c.price % 10) E.push('土地「' + c.name + '」的地價需要是 100～3000 之間、個位數為 0 的整數');
       }
       if (t.type === 'gem') { c.gem = t.gem; if (!GEMS[c.gem]) E.push('有寶石格沒有選顏色'); }
+      if (t.type === 'company') { c.co = t.co; if (!COMPANIES[c.co]) E.push('有公司格沒有選公司'); }
       at2[k] = tiles.length; tiles.push(c);
     });
-    const label = (t) => (t.type === 'land' ? t.name : t.type === 'gem' ? (GEMS[t.gem] || {}).name || '寶石' : { start: '起點', stock: '股市', lotto: '樂透', rest: '休', fate: '命運' }[t.type]) + '(' + t.x + ',' + t.y + ')';
+    const label = (t) => (t.type === 'land' ? t.name : t.type === 'gem' ? (GEMS[t.gem] || {}).name || '寶石' : (t.type === 'company' ? (COMPANIES[t.co] || {}).name || '公司' : { start: '起點', stock: '股市', lotto: '樂透', rest: '休', fate: '命運' }[t.type])) + '(' + t.x + ',' + t.y + ')';
     // 連線：兩格之間最多相隔 3 格（內建地圖有些會跳過一個空位連線）
     const adj = tiles.map(() => new Set()), seenL = new Set(), links = [];
     (Array.isArray(d.links) ? d.links : []).slice(0, 600).forEach((l) => {
@@ -351,6 +401,7 @@
     const lnames = tiles.filter((t) => t.type === 'land').map((t) => t.name);
     if (new Set(lnames).size !== lnames.length) E.push('土地名稱不能重複');
     Object.keys(GEMS).forEach((g) => { const n = cnt((t) => t.type === 'gem' && t.gem === g); if (n !== 1) E.push(GEMS[g].name + ' 需要剛好 1 顆（目前 ' + n + '）'); });
+    Object.keys(COMPANIES).forEach((k) => { if (cnt((t) => t.type === 'company' && t.co === k) > 1) E.push(COMPANIES[k].name + ' 只能放 1 個公司格'); });
     if (!cnt((t) => t.type === 'stock')) W.push('沒有股市格：玩家只能在經過起點、抽到牌時買賣股票');
     if (!cnt((t) => t.type === 'lotto')) W.push('沒有樂透格');
     if (E.length > 40) E.length = 40;
@@ -371,6 +422,7 @@
         case 'lotto': return LOT(t.x, t.y);
         case 'rest': return REST(t.x, t.y);
         case 'fate': return FATE(t.x, t.y);
+        case 'company': return CO(t.co, t.x, t.y);
         default: throw new Error('bad tile type');
       }
     };
@@ -384,7 +436,7 @@
     const mx = Math.min(...d.tiles.map((t) => t.x)), my = Math.min(...d.tiles.map((t) => t.y));
     return {
       id: d.id, name: d.name, desc: d.desc, builtin: BUILTIN.includes(id), hasTris: !!(d.tris && d.tris.length),
-      tiles: d.tiles.map((t) => ({ type: t.type, x: t.x - mx, y: t.y - my, ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}) })),
+      tiles: d.tiles.map((t) => ({ type: t.type, x: t.x - mx, y: t.y - my, ...(t.type === 'land' ? { name: t.name, region: t.region, price: t.price } : {}), ...(t.type === 'gem' ? { gem: t.gem } : {}), ...(t.type === 'company' ? { co: t.co } : {}) })),
       links: d.links.map((l) => [l[0] - mx, l[1] - my, l[2] - mx, l[3] - my]),
     };
   }
@@ -485,7 +537,7 @@
   const IMPACT = { buyLand: 0.02, upgrade: 0.015, sellLand: 0.05, buyout: 0.02, toll: 0.02, perShare: 0.0005 };
 
   const MAP = { id: '', B: null, panels: 'center', LIST: Object.values(DEFS).map((d) => ({ id: d.id, name: d.name, desc: d.desc, bounds: d.bounds, shape: d.tiles.map((t) => ({ x: t.x, y: t.y, type: t.type })) })), use, setLocale, TW, REGIONS, GEMS, TILES, ADJ, TRIS, at, options, LEVELS, LEVEL_NAMES, STOCK_REF, tollOf, upCost, GEM_KEYS, gemBonus, WIN_ASSETS, BUYOUT_MULT, BUYOUT_MAX_LV, IMPACT, PIC_NAMES, setPicCount, WALK, setWalk, PIC_VER, PALETTE };
-  Object.assign(MAP, { check, exportDef, setExtra: registerExtra, BUILTIN, TILE_TYPES, LAND_COUNT });
+  Object.assign(MAP, { COMPANIES, check, exportDef, setExtra: registerExtra, BUILTIN, TILE_TYPES, LAND_COUNT });
   registerExtra(EXTRA);
   use(typeof __MAPID === 'string' ? __MAPID : 'classic');   // 伺服器為每一局指定地圖（__MAPID）；瀏覽器預設經典，進房間後依房間設定切換
   if (typeof module !== 'undefined') module.exports = MAP;

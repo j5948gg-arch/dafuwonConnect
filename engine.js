@@ -1,6 +1,7 @@
 let NAMES=[],PIC=[],ME=-1;
 const picUrl=i=>`/img/p${PIC[i]!==undefined?PIC[i]:i}.png?v=${MAP.PIC_VER}`;const LVC=['#8e44ad','#2e86de','#27ae60','#f1c40f','#f08a00','#e0262d']; // E→S：紫、藍、綠、黃、橙、紅
 let extraOn=false,pendingTrade=false,resumeMove=false;
+let co=null;   // 公司系統（只有地圖上有公司格才有）：{ 代號: { pf 內部股價(小數), price 顯示股價, p0 上輪結算股價, vault 金庫, chair 董事長(-1 無), h 股價紀錄, rev 近期營收 } }
 let sfx=[],sfxSeq=0,SFX_SEEN=null,TURN_SEEN=null;   // 音效事件（所有人都聽得到的，例如付過路費）：{id,k}；跟金錢動畫一樣由伺服器同步
 let mfx=[],mfxSeq=0,MFX_SEEN=null; // 玩家間金錢異動（動畫用）：{id,i,a}
 let mono={},monoLvDone={};   // 各區目前的獨佔者、是否已發過升級獎勵
@@ -27,23 +28,23 @@ let P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUs
 
 function reset(){
   applyLocale();
-  P=Array.from({length:np},()=>({pos:0,prev:null,cash:startCash(),alive:true,gems:{},level:1,st:Object.fromEntries(RK.map(r=>[r,0]))}));
+  P=Array.from({length:np},()=>({pos:0,prev:null,cash:startCash(),alive:true,gems:{},level:1,st:Object.fromEntries(RK.map(r=>[r,0])),cs:{},flips:0}));
   owner={};lv={};inv={};mono={};monoLvDone={};winner=-1;chg=Object.fromEntries(RK.map(r=>[r,0]));stock=Object.fromEntries(RK.map(r=>[r,150+(Math.random()*151|0)]));
-  qty=Object.fromEntries(RK.map(r=>[r,1]));sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
+  coInit();qty=Object.fromEntries(RK.map(r=>[r,1]));CKS().forEach(k=>{qty[k]=1;});sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
   turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;sfx=[];sfxSeq=0;mfx=[];mfxSeq=0;
   logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;casino=casinoNew();render();
 }
 const nm=id=>id==null?'—':T[id].name;
 const log=s=>{logs.unshift(s);if(logs.length>40)logs.pop();};
 const lands=i=>T.filter(t=>owner[t.id]===i);
-const stockVal=i=>RK.reduce((s,r)=>s+P[i].st[r]*stock[r],0);
+const stockVal=i=>RK.reduce((s,r)=>s+P[i].st[r]*stock[r],0)+coVal(i);   // 五區股票＋公司股票
 const landVal=t=>t.price+(inv[t.id]||0);
 const assets=i=>P[i].cash+stockVal(i)+lands(i).reduce((s,t)=>s+landVal(t),0);
 const tollCalc=(t,iv)=>Math.max(10,Math.round(MAP.tollOf(t,RULES.invest?0:(lv[t.id]||0),stock[t.region])*(RULES.invest?1+iv/t.price:1)*(tollMod[t.region]||1)*(landMod[t.id]||1)*(monoOwner(t.region)>=0?1.2:1)/10)*10);   // iv＝累積增資（只有「增資」規則才計入）
 const tollOf=t=>tollCalc(t,inv[t.id]||0);
 const tollMulOf=r=>((tollMod[r]||1)*(monoOwner(r)>=0?1.2:1)).toFixed(2);   // 該區過路費倍率（卡牌調整×獨佔 1.2）
 const upOf=t=>MAP.upCost(t,lv[t.id]||0,stock[t.region]);
-const hasStock=i=>RK.some(r=>P[i].st[r]>0);
+const hasStock=i=>RK.some(r=>P[i].st[r]>0)||CKS().some(k=>csOf(i,k)>0);
 
 /* ---------- 移動 ---------- */
 function roll(){
@@ -84,6 +85,7 @@ function land(){
     else if(p.shield>0){p.shield--;log('護身符生效，免付過路費');}
     else{const amt=tollOf(t),o=owner[t.id];if(pay(turn,o,amt,'過路費',()=>{sfxAdd('toll');bump(t.region,IM.toll);if(RULES.div)payDiv(t,o,amt);})===false)return;}
   }
+  if(t.type==='company'&&co&&co[t.co]){if(coLand(t)===false)return;}   // 公司格：付營業費給公司（見「公司」區）
   if(t.type==='fate'){fate();return;}   // 命運格：隨機發生一張牌的效果
   render();
 }
@@ -104,7 +106,7 @@ function pay(from,to,amt,desc,after){
 }
 function bankrupt(i,to){
   casinoDrop(i);const p=P[i];if(to>=0){P[to].cash+=p.cash;mfxAdd(i,-p.cash);mfxAdd(to,p.cash);}p.cash=0;p.alive=false;
-  RK.forEach(r=>p.st[r]=0);lands(i).forEach(t=>{delete owner[t.id];delete lv[t.id];delete inv[t.id];delete landMod[t.id];});monoSync();p.gems={};lottoRelease(i);
+  RK.forEach(r=>p.st[r]=0);CKS().forEach(k=>{p.cs[k]=0;});coChairAll();lands(i).forEach(t=>{delete owner[t.id];delete lv[t.id];delete inv[t.id];delete landMod[t.id];});monoSync();p.gems={};lottoRelease(i);
   log(`${pn(i)} 資產不足，破產出局`);
   if(P.filter(q=>q.alive).length<2){phase='over';winner=P.findIndex(q=>q.alive);hist.push(histNow());log(`${pn(winner)} 獲勝！`);render();}
   else if(!inRound)endTurn();
@@ -347,7 +349,7 @@ function flipAt(s){
   const p=P[turn];
   if(phase!=='act'||need||ask||alloc||cardShow||flipUsed||T[p.pos].type!=='gem'||deck[s].by>=0)return;
   const i=turn,cd=CARDS[deck[s].c];
-  deck[s].by=i;flipUsed=true;
+  deck[s].by=i;flipUsed=true;P[i].flips=(P[i].flips||0)+1;   // 白林珠寶的收費依據：累積翻牌數
   lastCard=`#${s+1} ${pn(i)} 翻到：${cd.name}`;log(lastCard);
   const row=Math.floor(s/7)*7;let a=s,b=s;
   while(a>row&&deck[a-1].by===i)a--;
@@ -519,8 +521,87 @@ function costTxt(r){
 }
 function setQty(r,v){qty[r]=Math.max(1,Math.floor(+v||1));const e=$('#c_'+r);if(e)e.innerHTML=costTxt(r);const t=tradeParts(r),b=$('#tb_'+r),c=$('#ts_'+r);if(b)b.innerHTML=t.buy;if(c)c.innerHTML=t.sell;}
 
-function maxBuy(r){const p=P[turn];let q=Math.max(1,Math.min(MAXH-p.st[r],Math.floor(p.cash/stock[r])));while(q>1&&buyQuote(r,q).total>p.cash)q--;qty[r]=q;render();} // 目前現金買得起的最大張數（單次買賣沒有張數上限，只受現金與每區持股上限 MAXH 限制）
+function maxBuy(r){if(co&&co[r]){const p=P[turn];qty[r]=Math.max(1,Math.min(MAXH-csOf(turn,r),Math.floor(p.cash/co[r].price)));return render();}const p=P[turn];let q=Math.max(1,Math.min(MAXH-p.st[r],Math.floor(p.cash/stock[r])));while(q>1&&buyQuote(r,q).total>p.cash)q--;qty[r]=q;render();} // 目前現金買得起的最大張數（單次買賣沒有張數上限，只受現金與每區持股上限 MAXH 限制）
 
+
+/* ---------- 公司系統（地圖上有「公司格」才啟用）----------
+   四間公司各自發行股票（無限供給、每間每人最多 MAXH 股）、有自己的股價與金庫、由持股最多的玩家擔任董事長。
+   ・踩到公司格：依「當下的遊戲狀態」計算營業費，付進該公司金庫；董事長自己踩到只付 50%。
+   ・股價：踩到公司格時依「實際進金庫的營收」調整（級距見 coTier），每輪結算再各自隨機 ±1%；最低 30 元。
+   ・公司股票沿用股市買賣流程，但買賣不影響公司股價；市值計入總資產。公司金庫不屬於任何人、也不計入資產（目前沒有支出機制）。 */
+const CO_MIN=30;
+const CKS=()=>co?Object.keys(co):[];
+const csOf=(i,k)=>(P[i]&&P[i].cs&&P[i].cs[k])||0;
+const coVal=i=>co?CKS().reduce((s,k)=>s+csOf(i,k)*co[k].price,0):0;
+const SN=r=>co&&co[r]?MAP.COMPANIES[r].stock:RN(r);   // 股票名稱（五區股票用地區名、公司股票用「○○股」）
+function coInit(){
+  const ks=Object.keys(MAP.COMPANIES).filter(k=>T.some(t=>t.type==='company'&&t.co===k));
+  co=ks.length?Object.fromEntries(ks.map(k=>{const pf=CO_MIN+Math.floor(Math.random()*21);return [k,{pf,price:pf,p0:pf,vault:0,chair:-1,h:[pf],rev:[]}];})):null;   // 每間各自隨機 30～50 元
+  P.forEach(p=>{p.cs=Object.fromEntries(CKS().map(k=>[k,0]));p.flips=0;});
+}
+function coChair(k){   // 董事長＝持股最多的存活玩家；持股一樣多時保留原董事長；沒人持股就沒有董事長
+  const c=co[k];let best=-1,bn=0;
+  P.forEach((p,i)=>{if(!p.alive)return;const n=csOf(i,k);if(n>bn){bn=n;best=i;}});
+  const old=c.chair;
+  if(bn===0)c.chair=-1;
+  else if(!(old>=0&&P[old].alive&&csOf(old,k)===bn))c.chair=best;
+  if(c.chair!==old&&c.chair>=0)log(`👔 ${pn(c.chair)} 成為 ${MAP.COMPANIES[k].name} 的董事長`);
+}
+const coChairAll=()=>CKS().forEach(coChair);
+const houseLv=i=>lands(i).reduce((s,t)=>s+(RULES.invest?1+Math.min(5,Math.floor((inv[t.id]||0)/t.price)):(lv[t.id]||0)+1),0);   // 房屋等級總數：E=1、D=2 … S=6
+const stockValEx=(i,k)=>stockVal(i)-csOf(i,k)*co[k].price;   // 不含某間公司自己的股票（證券公司用）
+function coBase(k,i){   // 正常收費（不含董事長優惠）與說明文字
+  const m=MAP.COMPANIES[k];
+  if(m.metric==='flips'){const n=P[i].flips||0;return{base:n*m.rate,desc:`累積翻牌 ${n} 張 × ${m.rate}`};}
+  if(m.metric==='houses'){const n=houseLv(i);return{base:n*m.rate,desc:`房屋等級總數 ${n} × ${m.rate}`};}
+  if(m.metric==='lands'){const n=lands(i).length;return{base:n*m.rate,desc:`土地 ${n} 塊 × ${m.rate}`};}
+  const v=stockValEx(i,k);return{base:Math.round(v*m.rate),desc:`股票總市值 ${money(v)} × ${m.rate*100}%`};
+}
+function coFee(k,i){const b=coBase(k,i),ch=co[k].chair===i;return{...b,ch,fee:ch?Math.round(b.base/2):b.base};}   // 董事長只付 50%，其他人 100%，四捨五入到整數
+const coTier=a=>a>=9000?6:a>=6000?4:a>=3000?2:a>=1500?0:-1;   // 本次實際營收 → 股價變動 %（0～1,499：−1%；1,500～2,999：0；3,000～5,999：+2；6,000～8,999：+4；9,000 以上：+6）
+function coMove(k,pct){const c=co[k];c.pf=Math.max(CO_MIN,c.pf*(1+pct/100));c.price=Math.max(CO_MIN,Math.round(c.pf));}   // 內部用小數累積，顯示與交易用四捨五入
+function coLand(t){   // 踩到公司格：付營業費 → 進金庫 → 依營收調整股價
+  const k=t.co,c=co[k],m=MAP.COMPANIES[k],i=turn,f=coFee(k,i);
+  const after=()=>{
+    c.vault+=f.fee;mfxAdd(i,-f.fee);
+    const pct=coTier(f.fee);coMove(k,pct);
+    c.rev.unshift({i,a:f.fee});if(c.rev.length>4)c.rev.pop();
+    log(`${m.icon} ${pn(i)} 付給 ${m.name} 營業費 ${money(f.fee)}（${f.desc}${f.ch?'，董事長 5 折':''}）→ 金庫 ${money(c.vault)}，股價 ${pct>0?'+':''}${pct}%（${c.price} 元）`);
+  };
+  if(f.fee>0)return pay(i,-1,f.fee,`${m.name} 營業費`,after);   // 現金不夠會跳出湊錢視窗；資產也不夠就破產（回傳 false）
+  after();return true;
+}
+function coMarket(){   // 每輪結算：各公司獨立抽一次市場波動（25% +1%、50% 平穩、25% −1%）
+  if(!co)return;
+  CKS().forEach(k=>{const c=co[k],r=Math.random();coMove(k,r<.25?1:r<.75?0:-1);c.h.push(c.price);if(c.h.length>40)c.h.shift();c.p0=c.price;});
+}
+function coTrade(k,sign){   // 買賣公司股票：和五區股票一樣只能在股市格／額外機會、每間每次停留只交易一次（買或賣擇一）；買賣不影響股價
+  const p=P[turn],c=co[k],m=MAP.COMPANIES[k];
+  if(!(phase==='act'||(phase==='move'&&extraOn))||need||!((T[p.pos].type==='stock'&&!upUsed)||extraOn))return;
+  if(traded[k]){log(`${m.stock} 本次已交易，暫時關閉`);return render();}
+  let q=Math.max(1,Math.floor(+qty[k]||1));
+  if(sign>0){
+    q=Math.min(q,MAXH-csOf(turn,k));
+    if(q<1){log(`${m.stock} 持股已達上限 ${MAXH}`);return render();}
+    const cost=q*c.price;
+    spend(cost,`買入${m.stock} ${q} 股`,()=>{traded[k]=true;p.cash-=cost;p.cs[k]=csOf(turn,k)+q;log(`${pn(turn)} 買入${m.stock} ${q} 股（${money(cost)}）`);coChair(k);});
+  }else{
+    q=Math.min(q,csOf(turn,k));if(q<1)return;
+    const net=q*c.price;traded[k]=true;p.cs[k]-=q;p.cash+=net;log(`${pn(turn)} 賣出${m.stock} ${q} 股（${money(net)}）`);coChair(k);render();
+  }
+}
+/* 公司資訊中心：四間公司的股價、董事長、金庫、自己的持股與「若現在踩到要付多少」 */
+function coBox(){
+  if(!co)return '';
+  const spk=(a)=>{if(a.length<2)return '';const w=70,h=20,lo=Math.min(...a),hi=Math.max(...a),X=i=>2+(w-4)*i/(a.length-1),Y=v=>hi===lo?h/2:h-3-(h-6)*(v-lo)/(hi-lo);return `<svg class="spk" viewBox="0 0 ${w} ${h}" style="width:70px;height:20px"><polyline points="${a.map((v,i)=>X(i).toFixed(1)+','+Y(v).toFixed(1)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;};
+  const rows=CKS().map(k=>{
+    const c=co[k],m=MAP.COMPANIES[k],pct=c.p0?Math.round((c.price/c.p0-1)*1000)/10:0,ch=c.chair>=0?`<b style="color:${C[c.chair]}">${pn(c.chair)}</b>`:'無',me=ME>=0?ME:(P[turn]?turn:-1);
+    const mine=me>=0?csOf(me,k):0,f=me>=0?coFee(k,me):null,rv=c.rev.map(e=>`${money(e.a)}<small>(${pn(e.i)})</small>`).join('、');
+    return `<div class="corow"><div class="coh"><span class="coic" style="background:${m.color}">${m.icon}</span><b>${m.name}</b><small>${m.stock}・${m.code}</small><span class="cop">${c.price}</span><small style="color:${pct>0?'#e04b4b':pct<0?'#2aa86a':'inherit'}">${pct>0?'▲':pct<0?'▼':'—'}${Math.abs(pct)}%</small><span style="color:${m.color}">${spk(c.h.slice(-12))}</span><span class="cochair">董事長：${ch}</span></div>
+      <div class="cos">收費：${m.rule}｜金庫 <b>${money(c.vault)}</b>${me>=0?`｜持有 <b>${mine}</b> 股${mine?`（${money(mine*c.price)}）`:''}｜你現在踩到要付 <b>${money(f.fee)}</b>${f.ch?'（董事長 5 折）':''}`:''}${rv?`｜近期營收 ${rv}`:''}</div></div>`;
+  }).join('');
+  return `<div class="box" id="co"><b>🏢 公司資訊中心</b>${rows}</div>`;
+}
 /* ---------- 音效：輪到自己（只有那位玩家聽得到）、支付過路費（所有人聽得到） ---------- */
 // 檔案放在 sound 資料夾；要換音效就換檔案（名稱不變），或改這裡的檔名與音量（0～1）。
 const SFX_FILES={turn:'/sound/aoe2-attack.mp3',toll:'/sound/shhh-ho.mp3'},SFX_VOL={turn:1,toll:.8};
@@ -851,12 +932,14 @@ function roundEnd(){
   inRound=true;
   if(RULES.tax)landTax();
   if(phase!=='over'&&RULES.aid)aidPay();   // 扶貧計畫：每滿 10 輪發放一次
+  if(phase!=='over')coMarket();            // 公司股價：每輪各自隨機波動 ±1%
   if(phase!=='over')lottoDraw();           // 樂透：每滿 10 輪開獎一次（沒有樂透格的地圖會直接略過）
   if(phase!=='over'){if(RULES.kline)kClose();roundNo++;if(RULES.chest&&chest<0)moveChest();   // 寶箱不會每輪換位置：沒有寶箱時才放一個
   }
   inRound=false;
 }
 function trade(r,sign){
+  if(co&&co[r])return coTrade(r,sign);
   const p=P[turn];
   if(!(phase==='act'||(phase==='move'&&extraOn))||need||!((T[p.pos].type==='stock'&&!upUsed)||extraOn))return;
   if(traded[r]){log(`${RN(r)} 本次已交易，暫時關閉`);return render();}
@@ -877,10 +960,11 @@ function chk(){
   render();
 }
 function sellStock(r,n){
+  if(co&&co[r]){const w=need?need.who:turn,p=P[w];n=Math.min(n,csOf(w,r));if(n<1)return;const net=n*co[r].price;p.cs[r]-=n;p.cash+=net;log(`${pn(w)} 賣出${co[r].name} ${n} 股（${money(net)}）`);coChair(r);chk();return;}
   const w=need?need.who:turn,p=P[w];n=Math.min(n,p.st[r]);if(n<1)return;
   const Q=sellQuote(r,n);p.st[r]-=n;p.cash+=Q.net;log(`${pn(w)} 賣出${RN(r)} ${n} 股（${money(Q.net)}）`);bump(r,-Q.m);kVol(r,n);chk();
 }
-function sellEnough(r){const w=need.who,sh=need.amount-P[w].cash;let n=Math.max(1,Math.ceil(sh/stock[r]));if(RULES.imp){n=1;while(n<P[w].st[r]&&sellQuote(r,n).net<sh)n++;}sellStock(r,n);}
+function sellEnough(r){const w=need.who,sh=need.amount-P[w].cash;if(co&&co[r]){sellStock(r,Math.max(1,Math.ceil(sh/co[r].price)));return;}let n=Math.max(1,Math.ceil(sh/stock[r]));if(RULES.imp){n=1;while(n<P[w].st[r]&&sellQuote(r,n).net<sh)n++;}sellStock(r,n);}
 /* ---------- 土地拍賣：缺錢賣地時，不再直接賣給銀行，改由其他玩家競標 ----------
    底價＝土地價值（地價＋升級投入）。任何人按「競標」，價格立刻 +AUC_STEP、該玩家成為領先者，倒數重新從 AUC_MS（6 秒）開始；
    倒數期間沒有人再加價，最後加價者以目前價格得標。從頭到尾都沒人競標，則由銀行以底價收購（賣方至少拿到土地價值）。
@@ -894,7 +978,7 @@ function sellLand(id){
   log(`🔨 ${pn(w)} 拍賣 ${nm(id)}，底價 ${money(v)}（每次加價 ${money(AUC_STEP)}，${AUC_MS/1000} 秒內無人再加價即得標）`);
   render();
 }
-const stockCash=i=>RK.reduce((s,r)=>s+(P[i].st[r]>0?sellQuote(r,P[i].st[r]).net:0),0);   // 把這個人的股票全部賣掉能拿到的錢
+const stockCash=i=>RK.reduce((s,r)=>s+(P[i].st[r]>0?sellQuote(r,P[i].st[r]).net:0),0)+coVal(i);   // 把這個人的股票全部賣掉能拿到的錢
 const bidCap=i=>P[i].cash+stockCash(i);   // 競標能力＝現金＋股票賣出所得（現金不夠的部分，得標後再賣股票補）
 function aucBid(i){
   if(!auc||!Number.isInteger(i)||!P[i]||!P[i].alive||i===auc.seller||i===auc.leader)return;
@@ -1090,7 +1174,8 @@ function tileSvg(t){
   if(t.type==='fate'){fill='#dff3f0';icon=t.icon;sub=t.sub;}   // 命運格
   if(t.type==='lotto'){fill='#fff1c9';icon=t.icon;sub=t.sub;sub2=lotto?money(lotto.pot):'';}   // 樂透：格子上直接顯示目前獎金
   if(t.type==='rest'){fill='#e8e3f7';icon=t.icon;sub=t.sub;}
-  const tc=(t.type==='gem'&&t.gem!=='topaz')?'#fff':'#222';
+  if(t.type==='company'&&co&&co[t.co]){const m=MAP.COMPANIES[t.co],c=co[t.co];fill=m.color;icon=m.icon;sub=`董事長：${c.chair>=0?'P'+(c.chair+1):'無'}`;sub2=`${c.price}`;}   // 公司格：底色＝公司色，顯示董事長與目前股價
+  const tc=((t.type==='gem'&&t.gem!=='topaz')||t.type==='company')?'#fff':'#222';
   const here=P.map((p,i)=>p.alive&&p.pos===t.id?i:-1).filter(i=>i>=0);
   const o=owner[t.id],flag=o===undefined?'':`<circle cx="${x+W-11}" cy="${y+11}" r="8" fill="${C[o]}" stroke="#fff" stroke-width="1.5"/><text x="${x+W-11}" y="${y+15}" font-size="10" font-weight="700" fill="${ink(C[o])}" text-anchor="middle">${o+1}</text>`;
   const cur=here.includes(turn);
@@ -1213,8 +1298,8 @@ function modal(){
   const p=P[need.who],short=need.amount-p.cash;
   let body='';
   if(p.cash>=need.amount)body=`<p>現金已足夠。</p><button class="big" onclick="confirmNeed()">確認${need.desc}</button>`;
-  else if(hasStock(need.who))body=`<p>是否賣出股票？（尚有股票時不能賣地）</p><table>`+RK.filter(r=>p.st[r]>0).map(r=>
-    `<tr><td>${RN(r)}</td><td>${p.st[r]} 股 × ${stock[r]}</td><td><button onclick="sellStock('${r}',1)">賣1</button><button onclick="sellEnough('${r}')">賣到夠</button><button onclick="sellStock('${r}',${p.st[r]})">全賣</button></td></tr>`).join('')+`</table>`;
+  else if(hasStock(need.who))body=`<p>是否賣出股票？（尚有股票時不能賣地）</p><table>`+[...RK.filter(r=>p.st[r]>0),...CKS().filter(k=>csOf(need.who,k)>0)].map(r=>
+    `<tr><td>${SN(r)}</td><td>${co&&co[r]?csOf(need.who,r):p.st[r]} 股 × ${co&&co[r]?co[r].price:stock[r]}</td><td><button onclick="sellStock('${r}',1)">賣1</button><button onclick="sellEnough('${r}')">賣到夠</button><button onclick="sellStock('${r}',${co&&co[r]?csOf(need.who,r):p.st[r]})">全賣</button></td></tr>`).join('')+`</table>`;
   else if(need.noLand)body=`<p>已無股票可賣。</p>`;
   else body=`<p>已無股票可賣，可拍賣土地（底價＝地價＋升級投入；其他玩家競標，無人競標則銀行以底價收購）：</p>`+lands(need.who).map(t=>`<button onclick="sellLand(${t.id})">拍賣 ${t.name}（底價 ${money(landVal(t))}）</button>`).join('');
   const cancel=need.forced?'':`<button onclick="cancelNeed()">取消</button>`;
@@ -1254,10 +1339,20 @@ const tradeReopen=()=>{TSKIP=-1;render();};
 const qtyAdd=(r,d)=>{qty[r]=Math.max(1,(qty[r]|0)+d);render();};
 const qtySet=(r,v)=>{qty[r]=Math.max(1,v);render();};
 function tradeParts(r){   // 預估：買入花費／賣出所得（依目前數量）
+  if(co&&co[r]){   // 公司股票：照現價成交，買賣不影響股價
+    const p=P[turn],c=co[r],q=Math.max(1,qty[r]|0),cost=q*c.price,h=csOf(turn,r),sq=Math.min(q,h);
+    return{buy:`買 ${q} 股 <b>${money(cost)}</b>`+(p.cash>=cost?`<span class="tgd">買後餘 ${money(p.cash-cost)}</span>`:`<span class="tbad">現金差 ${money(cost-p.cash)}</span>`)+(h+q>MAXH?`<span class="tbad">超過持股上限 ${MAXH}</span>`:''),
+      sell:h?`賣 ${sq} 股 <b>${money(sq*c.price)}</b>`:'<span class="tdim">沒有持股可賣</span>'};
+  }
   const p=P[turn],q=Math.max(1,qty[r]|0),B=buyQuote(r,q),S=sellQuote(r,Math.min(q,p.st[r]));
   const buy=`買 ${q} 股 <b>${money(B.total)}</b>`+(RULES.imp?`<span class="tgd">均價 ${B.avg}・買後約 +${(B.m*100).toFixed(1)}%</span>`:'')+(p.cash>=B.total?`<span class="tgd">買後餘 ${money(p.cash-B.total)}</span>`:`<span class="tbad">現金差 ${money(B.total-p.cash)}</span>`)+(p.st[r]+q>MAXH?`<span class="tbad">超過持股上限 ${MAXH}</span>`:'');
   const sell=p.st[r]?`賣 ${Math.min(q,p.st[r])} 股 <b>${money(S.net)}</b>`+(RULES.imp?`<span class="tgd">均價 ${S.avg}・賣後約 −${(S.m*100).toFixed(1)}%</span>`:''):'<span class="tdim">沒有持股可賣</span>';
   return{buy,sell};
+}
+function sparkCo(k){   // 公司股價近 12 輪的迷你折線
+  const a=co[k].h.slice(-12);if(a.length<2)return '';
+  const w=64,h=22,lo=Math.min(...a),hi=Math.max(...a),X=i=>2+(w-4)*i/(a.length-1),Y=v=>hi===lo?h/2:h-3-(h-6)*(v-lo)/(hi-lo),col=MAP.COMPANIES[k].color;
+  return `<svg class="spk" viewBox="0 0 ${w} ${h}"><polyline points="${a.map((v,i)=>X(i).toFixed(1)+','+Y(v).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(a.length-1).toFixed(1)}" cy="${Y(a[a.length-1]).toFixed(1)}" r="2.5" fill="${col}"/></svg>`;
 }
 function spark(r){   // 近 12 次的股價迷你折線
   const a=(shist||[]).slice(-11).map(x=>x[r]).concat([stock[r]]);if(a.length<2)return '';
@@ -1266,7 +1361,7 @@ function spark(r){   // 近 12 次的股價迷你折線
 }
 function tradeBox(){
   if(!tradeShown())return '';
-  const p=P[turn],done=RK.filter(r=>traded[r]).length;
+  const p=P[turn],allK=[...RK,...CKS()],done=allK.filter(r=>traded[r]).length;
   const ctx=extraOn?(phase==='move'?`🏁 經過起點（交易完繼續前進，還剩 ${left} 步）`:'🎁 額外股市買賣機會'):'📈 停在股市';
   const rows=RK.map(r=>{
     const h=p.st[r],q=Math.max(1,qty[r]|0),pt=tradeParts(r),lock=!!traded[r];
@@ -1278,13 +1373,24 @@ function tradeBox(){
         <span class="trgap"></span><button class="trbuy" onclick="trade('${r}',1)" ${h>=MAXH?'disabled':''}>買入</button><button class="trsell" onclick="trade('${r}',-1)" ${h?'':'disabled'}>賣出</button></div>
       <div class="trv"><span id="tb_${r}">${pt.buy}</span><span id="ts_${r}">${pt.sell}</span></div></div>`;
   }).join('');
+  const crow=CKS().map(k=>{   // 公司股票（地圖上有公司格才有）
+    const c=co[k],m=MAP.COMPANIES[k],h=csOf(turn,k),q=Math.max(1,qty[k]|0),pt=tradeParts(k),lock=!!traded[k],pct=c.p0?Math.round((c.price/c.p0-1)*1000)/10:0;
+    const head=`<div class="trh"><span class="sw" style="background:${m.color}"></span><b>${m.icon} ${m.stock}</b><small>${m.name}</small><span class="trp">${c.price}</span><small style="color:${pct>0?'#e04b4b':pct<0?'#2aa86a':'inherit'}">${pct>0?'▲':pct<0?'▼':'—'}${Math.abs(pct)}%</small>${sparkCo(k)}<span class="trm">董事長：${c.chair>=0?pn(c.chair):'無'}</span><span class="trhold">持有 <b>${h}</b> 股${h?`<small>（市值 ${money(h*c.price)}）</small>`:''}</span></div>`;
+    if(lock)return `<div class="trow lock">${head}<div class="trv">🔒 ${m.stock} 本次已交易，暫時關閉</div></div>`;
+    const chips=[1,10,50,99].map(v=>`<button class="${q===v?'on':''}" onclick="qtySet('${k}',${v})">${v}</button>`).join('');
+    return `<div class="trow">${head}
+      <div class="trc"><button onclick="qtyAdd('${k}',-10)">−10</button><button onclick="qtyAdd('${k}',-1)">−</button><input type="number" min="1" value="${q}" oninput="setQty('${k}',this.value)"><button onclick="qtyAdd('${k}',1)">＋</button><button onclick="qtyAdd('${k}',10)">＋10</button>${chips}<button onclick="maxBuy('${k}')">最大</button>
+        <span class="trgap"></span><button class="trbuy" onclick="trade('${k}',1)" ${h>=MAXH?'disabled':''}>買入</button><button class="trsell" onclick="trade('${k}',-1)" ${h?'':'disabled'}>賣出</button></div>
+      <div class="trv"><span id="tb_${k}">${pt.buy}</span><span id="ts_${k}">${pt.sell}</span></div></div>`;
+  }).join('');
+  const crowBox=crow?`<div class="trsec">🏢 公司股票（買賣不影響公司股價；持股最多者擔任董事長，踩到該公司格只付 5 折）</div>${crow}`:'';
   const t=T[p.pos],lsUp=lands(turn).some(x=>(lv[x.id]||0)<5&&x.id!==justBought);
   const note=!extraOn&&t.type==='stock'&&noTrade()&&lsUp&&!RULES.invest?'<div class="csub">不想買賣的話，按「先不交易」，可改為升級一處土地（升級後本次不能買賣股票）。</div>':'';
   const label=extraOn?(phase==='move'?'完成交易，繼續前進':'完成交易'):(noTrade()?'先不交易':'完成交易');
   return `<div class="cov"><div class="box tpop"><b>📈 股票買賣</b> <span class="tag">${ctx}</span>
-    <div class="csub">${pnA(turn)}｜現金 <b>${money(p.cash)}</b>｜總資產 ${money(assets(turn))}｜已交易 ${done}／${RK.length} 區</div>
+    <div class="csub">${pnA(turn)}｜現金 <b>${money(p.cash)}</b>｜總資產 ${money(assets(turn))}｜已交易 ${done}／${allK.length} 檔</div>
     <div class="csub" style="margin-top:0">每區每次只能交易一次（買或賣擇一）｜每區持股上限 ${MAXH} 股${RULES.imp?'｜價格衝擊：買越多越貴、賣越多跌越深':''}</div>
-    ${rows}${note}
+    ${rows}${crowBox}${note}
     <div style="margin-top:8px"><button class="big" onclick="${extraOn?'closeExtra()':'tradeSkip()'}">${label}</button></div></div></div>`;
 }
 function render(){
@@ -1348,7 +1454,7 @@ function render(){
   const ctl=`<div class="box">玩家數 <select onchange="np=+this.value;reset()">${[1,2,3,4].map(n=>`<option ${n===np?'selected':''}>${n}</option>`).join('')}</select>
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
-  $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`;
+  $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`+coBox();
   mfxPlay();sfxPlay();casinoRender();
   $('#md').innerHTML=auc?aucModal():cardShow?cardModal():alloc?allocModal():ask?askModal():need?modal():offer?offerModal():tradeUI?composeModal():'';
 }

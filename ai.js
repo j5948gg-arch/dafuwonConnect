@@ -72,7 +72,7 @@ function aiStep() {
   if (need) {
     const w = need.who, q = P[w];   // 付款的人（拍賣得標者不一定是回合玩家）
     if (q.cash >= need.amount) return confirmNeed();
-    const r = proNew(w) ? proSellPick(w) : RK.find((x) => q.st[x] > 0);
+    const r = (proNew(w) ? proSellPick(w) : RK.find((x) => q.st[x] > 0)) || CKS().find((k) => csOf(w, k) > 0);   // 五區股票賣完後，再賣公司股票
     if (r) return sellEnough(r);
     const ls = lands(w).sort((x, y) => landVal(x) - landVal(y));
     if (ls.length && !need.noLand) return sellLand(ls[0].id);

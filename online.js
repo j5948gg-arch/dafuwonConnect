@@ -21,7 +21,7 @@ confirmNeed = () => rpc('confirmNeed'); cancelNeed = () => rpc('cancelNeed');
 
 const setRule = (k, v) => tx({ t: 'rules', rules: { ...LRULES, [k]: v } });
 function applyState(s) {
-  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, sfx, sfxSeq, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
+  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, co, sfx, sfxSeq, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
   applyLocale();   // 台灣地名版：依伺服器的規則切換地名
 }
 function connect() {
@@ -179,7 +179,7 @@ let RULES_OPEN = false, MAP_OPEN = false;   // 大廳的地圖選項平常收起
 // 大廳選地圖時的小地圖形狀預覽（只畫格子位置，不含文字）
 function mapShape(d) {
   const B = d.bounds, u = 12, g = 2, w = (B.x1 - B.x0 + 1) * u, h = (B.y1 - B.y0 + 1) * u;
-  const col = { start: '#ff9f1a', stock: '#8a96a8', gem: '#d6457f', lotto: '#e6b800', rest: '#9b8fd0', fate: '#3fa9a0' };
+  const col = { start: '#ff9f1a', stock: '#8a96a8', gem: '#d6457f', lotto: '#e6b800', rest: '#9b8fd0', fate: '#3fa9a0', company: '#2f7f6f' };
   const r = d.shape.map((t) => `<rect x="${(t.x - B.x0) * u}" y="${(B.y1 - t.y) * u}" width="${u - g}" height="${u - g}" rx="2" fill="${col[t.type] || '#999'}"/>`).join('');
   return `<svg viewBox="-1 -1 ${w + 2} ${h + 2}" style="flex:none;width:${Math.min(84, w * 2)}px;height:auto;max-height:84px" aria-hidden="true">${r}</svg>`;
 }
