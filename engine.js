@@ -24,6 +24,7 @@ const cx=t=>PAD+W/2+(t.x-MAP.B.x0)*SX, cy=t=>PAD+H/2+(MAP.B.y1-t.y)*SY;   // 座
 const T=MAP.TILES, RK=Object.keys(MAP.REGIONS), RN=r=>MAP.REGIONS[r].name, IM=MAP.IMPACT, $=s=>document.querySelector(s);
 const START_CASH=40000, CASH_CHOICES=[10000,20000,30000,40000], startCash=()=>CASH_CHOICES.includes(+RULES.cash)?+RULES.cash:START_CASH, MAXH=999, money=n=>n.toLocaleString('en-US');
 let TSKIP=-1;   // 股票買賣視窗：按「先不交易／完成交易」後，在這次停留（landSeq）內不再自動跳出（只影響自己的畫面）
+let stayAsk=false,fk=[];   // 岔路改版：fk＝這回合做過的「岔路選擇」紀錄（可退回）；stayAsk＝走完後等玩家決定要不要停下
 let P,owner,lv,inv,chg,winner,base,tollMod,landMod,traded,ask,alloc,sf,deck,upUsed,upIds,flipUsed,justBought,lastCard,stock,turn,phase,left,dice,rollSeq=0,first,choices,busy,logs,need,qty,np=2,force='0',lotto,lottoUsed=false,landSeq=0,LSEL=[],LSKIP=-1,LSEL_SEQ=-1,casino=null;   // lotto：樂透狀態；lottoUsed：本回合已買過；landSeq：每次停下 +1（用來判斷是不是新的一次停留）；LSEL／LSKIP／LSEL_SEQ 只存在自己的畫面（選號中的號碼、已按「不買了」）
 
 function reset(){
@@ -31,7 +32,7 @@ function reset(){
   P=Array.from({length:np},()=>({pos:0,prev:null,cash:startCash(),alive:true,gems:{},level:1,st:Object.fromEntries(RK.map(r=>[r,0])),cs:{},flips:0}));
   owner={};lv={};inv={};mono={};monoLvDone={};winner=-1;chg=Object.fromEntries(RK.map(r=>[r,0]));stock=Object.fromEntries(RK.map(r=>[r,150+(Math.random()*151|0)]));
   coInit();qty=Object.fromEntries(RK.map(r=>[r,1]));CKS().forEach(k=>{qty[k]=1;});sf={...stock};base={...stock};tollMod={};landMod={};traded={};ask=null;alloc=null;cardShow=null;upUsed=0;upIds=[];flipUsed=false;justBought=-1;lastCard='';newDeck();
-  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;sfx=[];sfxSeq=0;mfx=[];mfxSeq=0;
+  turn=0;phase='roll';left=0;dice=0;rollSeq=0;first=true;choices=null;stayAsk=false;fk=[];busy=false;need=null;extraOn=false;pendingTrade=false;resumeMove=false;TSKIP=-1;sfx=[];sfxSeq=0;mfx=[];mfxSeq=0;
   logs=['遊戲開始，每人現金 '+money(startCash())+'。'];hist=[histNow()];shist=[{...stock}];kl=[];pot=0;aidPot=0;chest=-1;skull=-1;roundNo=1;inRound=false;kOpen();if(RULES.skull)moveSkull();offer=null;offerN=0;tradeUI=null;auc=null;lotto={pot:LOTTO_BASE,period:1,nums:{},last:null};lottoUsed=false;landSeq=0;LSEL=[];LSKIP=-1;casino=casinoNew();render();
 }
 const nm=id=>id==null?'—':T[id].name;
@@ -50,13 +51,13 @@ const hasStock=i=>RK.some(r=>P[i].st[r]>0)||CKS().some(k=>csOf(i,k)>0);
 function roll(){
   if(phase!=='roll'||busy)return;
   dice=force==='0'?((typeof diceHook==='function'&&diceHook())||1+(Math.random()*6|0)):+force;
-  left=dice;phase='move';first=true;rollSeq++;
+  left=dice;phase='move';first=true;rollSeq++;fk=[];stayAsk=false;
   log(`${pn(turn)} 擲出 ${dice}`);
   step();
 }
 function step(){
   const p=P[turn];
-  if(left===0)return land();
+  if(left===0){if(fk.length&&!stayAsk){stayAsk=true;render();return;}return land();}   // 這次移動有選過岔路：走到終點後先問玩家要不要停下
   const o=MAP.options(p.pos,p.prev,first);
   if(o.length>1){choices=o;render();return;}
   go(o[0]);
@@ -71,10 +72,26 @@ function go(to){
   busy=true;render();
   setTimeout(()=>{busy=false;step();},260);
 }
-function pick(to){if(choices&&choices.includes(to))go(to);}
+function pick(to){if(choices&&choices.includes(to)){const p=P[turn];fk.push({pos:p.pos,prev:p.prev,left,first});go(to);}}   // 先記下這個岔路，之後可以退回來重選
+/* 走完（有選過岔路）後：停下，或退回最近的岔路重新選。退回只是把棋子放回岔路，已經發生的效果（拿到寶石、經過起點、寶箱）不會取消。 */
+function stayYes(){if(!stayAsk||phase!=='move')return;stayAsk=false;fk=[];land();}
+function stayNo(){if(!stayAsk||phase!=='move'||!fk.length)return;stayAsk=false;forkRestore();}
+function forkBack(){if(!choices||!fk.length||phase!=='move'||busy)return;forkRestore();}   // 在岔路口時，再往前一個岔路退
+function forkRestore(){
+  const f=fk.pop(),p=P[turn];
+  p.pos=f.pos;p.prev=f.prev;left=f.left;first=f.first;choices=MAP.options(p.pos,p.prev,first);
+  log(`↶ ${pn(turn)} 退回岔路（${nm(f.pos)}）重新選擇（剩 ${left} 步）`);render();
+}
+function branchInfo(){   // 岔路預覽：每個選項再往前走到底會到哪（遇到下一個岔路就停）
+  const p=P[turn];
+  return (choices||[]).map(c=>{let cur=c,prev=p.pos,n=left-1,cut=false;const path=[c];
+    while(n>0){const o=MAP.options(cur,prev,false);if(o.length!==1){cut=o.length>1;break;}prev=cur;cur=o[0];path.push(cur);n--;}
+    return{to:c,path,end:cur,cut};});
+}
 
 /* ---------- 停留效果 ---------- */
 function land(){
+  fk=[];stayAsk=false;
   const p=P[turn],t=T[p.pos];
   log(`${pn(turn)} 停在 ${t.name}（來自 ${nm(p.prev)}）`);
   phase='act';landSeq++;
@@ -1154,6 +1171,62 @@ function casinoRender(){
 function confirmNeed(){const d=need.done;need=null;d();render();}
 function cancelNeed(){need=null;render();}
 
+/* ---------- 視角跟隨：輪到自己時，地圖放大到以自己為中心 ----------
+   CAM_R＝看自己周圍幾格（0＝整張地圖）。視窗長寬比和整張地圖一樣，所以版面不會跳動；靠近地圖邊緣時不會超出邊界（例如在最右邊就只往左、上、下多看）。
+   遇到岔路時，視窗會自動拉開，涵蓋每條路走到底的終點（見 branchInfo），讓玩家看得到所有路徑。只影響自己的畫面。 */
+let CAM_R=(()=>{try{const v=localStorage.getItem('camR');return v===null?2:Math.max(0,Math.min(4,+v||0));}catch(e){return 2;}})(),CAM=null,CAM_T=null,CAM_KEY='',CAM_RAF=0;
+function camRect(){
+  const full={x:0,y:0,w:VW,h:VH};
+  if(!CAM_R||phase==='over'||!P||!P[turn]||!(ME<0||ME===turn))return full;   // 只在輪到自己時放大（單機模式跟著目前玩家）
+  const asp=VW/VH,tc=T[P[turn].pos],R=CAM_R;
+  let w=Math.min(VW,Math.max((2*R+1)*SX,(2*R+1)*SY*asp));
+  const pts=[[cx(tc),cy(tc)]];
+  if(choices)branchInfo().forEach(b=>b.path.forEach(id=>pts.push([cx(T[id]),cy(T[id])])));   // 岔路：把每條路的終點都框進來
+  const xs=pts.map(a=>a[0]),ys=pts.map(a=>a[1]),x0=Math.min(...xs)-W/2-14,x1=Math.max(...xs)+W/2+14,y0=Math.min(...ys)-H/2-14,y1=Math.max(...ys)+H/2+14;
+  w=Math.min(VW,Math.max(w,x1-x0,(y1-y0)*asp));
+  const h=w/asp,mx=(x0+x1)/2,my=(y0+y1)/2;
+  return{x:Math.max(0,Math.min(VW-w,mx-w/2)),y:Math.max(0,Math.min(VH-h,my-h/2)),w,h};
+}
+function camUpdate(){
+  const svg=$('#bd svg');if(!svg||typeof requestAnimationFrame==='undefined')return;
+  svg.style.aspectRatio=VW+' / '+VH;   // 版面大小固定（不隨視窗放大縮小而跳動）
+  const t=camRect(),key=VW+'x'+VH,vb=r=>`${r.x.toFixed(1)} ${r.y.toFixed(1)} ${r.w.toFixed(1)} ${r.h.toFixed(1)}`;
+  if(!CAM||CAM_KEY!==key){CAM=t;CAM_T=t;CAM_KEY=key;svg.setAttribute('viewBox',vb(t));return;}
+  if(CAM_T&&Math.abs(t.x-CAM_T.x)<.5&&Math.abs(t.y-CAM_T.y)<.5&&Math.abs(t.w-CAM_T.w)<.5)return;   // 目標沒變
+  CAM_T=t;cancelAnimationFrame(CAM_RAF);
+  const f=CAM,t0=performance.now(),D=380;
+  const tick=now=>{const k=Math.min(1,(now-t0)/D),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+    CAM={x:f.x+(t.x-f.x)*e,y:f.y+(t.y-f.y)*e,w:f.w+(t.w-f.w)*e,h:f.h+(t.h-f.h)*e};svg.setAttribute('viewBox',vb(CAM));
+    if(k<1)CAM_RAF=requestAnimationFrame(tick);else CAM=t;};
+  CAM_RAF=requestAnimationFrame(tick);
+}
+function camToggle(){const order=[2,3,1,0];CAM_R=order[(order.indexOf(CAM_R)+1)%order.length];try{localStorage.setItem('camR',String(CAM_R));}catch(e){}render();}
+function camBtn(){const b=document.getElementById('camb');if(b)b.textContent=CAM_R?`🔍 視野：±${CAM_R} 格`:'🔍 視野：全圖';}
+function branchSvg(){   // 岔路預覽：每條路用淡色線標出，終點加虛線框（「終」＝走完會停在這；「…」＝前面還有岔路）
+  if(!choices)return '';
+  const p=P[turn],a=T[p.pos];
+  return branchInfo().map(b=>{
+    const pts=[[cx(a),cy(a)],...b.path.map(id=>[cx(T[id]),cy(T[id])])].map(q=>q.join(',')).join(' '),e=T[b.end];
+    return `<g style="pointer-events:none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".38"/>
+      <rect x="${cx(e)-W/2-5}" y="${cy(e)-H/2-5}" width="${W+10}" height="${H+10}" rx="14" fill="none" stroke="var(--accent)" stroke-width="4" stroke-dasharray="9 6"/>
+      <g transform="translate(${cx(e)+W/2-2},${cy(e)-H/2+2})"><circle r="15" fill="var(--accent)" stroke="#222" stroke-width="1.5"/><text y="5" text-anchor="middle" font-size="15" font-weight="800" fill="#222">${b.cut?'…':'終'}</text></g></g>`;
+  }).join('');
+}
+function stayInfo(t){   // 「要停在這裡嗎？」的說明：這一格會發生什麼事
+  const LV=MAP.LEVELS;
+  if(t.type==='land'){const o=owner[t.id];
+    if(o===undefined)return `無主土地｜地價 ${money(t.price)}（停下可以購買）`;
+    if(o===turn)return `自己的土地（${RULES.invest?'增資 '+money(inv[t.id]||0):LV[lv[t.id]||0]+' 級'}）`;
+    return resting(o)?`${pn(o)} 的土地，但他正在休息：免過路費`:`<b style="color:${C[o]}">${pn(o)}</b> 的土地｜要付過路費 <b>${money(tollOf(t))}</b>`;}
+  if(t.type==='company'&&co&&co[t.co]){const f=coFee(t.co,turn);return `${MAP.COMPANIES[t.co].name}｜要付營業費 <b>${money(f.fee)}</b>${f.ch?'（董事長 5 折）':''}`;}
+  return {start:'起點：可升級土地',stock:'股市：可以買賣股票',gem:'寶石格：取得寶石，還可以翻牌',lotto:'樂透：可以選號碼',rest:'休：停留期間自己的土地別人免過路費',fate:'命運：隨機發生一張牌的效果'}[t.type]||'';
+}
+function stayBox(){   // 走完岔路後蓋在地圖下方的小視窗：停下，或退回岔路重選
+  if(!stayAsk||phase!=='move')return '';
+  const p=P[turn],t=T[p.pos],mine=ME<0||ME===turn;
+  return `<div class="stayq"><div><b>要停在「${nm(p.pos)}」嗎？</b></div><div class="si">${stayInfo(t)}</div>`+
+    (mine?`<div class="sb"><button class="big" onclick="stayYes()">✔ 停在這裡</button><button onclick="stayNo()">↶ 退回岔路重選</button></div>`:`<div class="si">${pn(turn)} 正在決定要不要停下…</div>`)+`</div>`;
+}
 /* ---------- 繪圖 ---------- */
 function arrow(from,to,active){
   const a=T[from],b=T[to],x1=cx(a),y1=cy(a),x2=cx(b),y2=cy(b);
@@ -1400,10 +1473,10 @@ function render(){
   let lines='';
   MAP.ADJ.forEach((ns,a)=>ns.forEach(b=>{if(a<b)lines+=`<line x1="${cx(T[a])}" y1="${cy(T[a])}" x2="${cx(T[b])}" y2="${cy(T[b])}" stroke="var(--line)" stroke-width="5" stroke-linecap="round"/>`;}));
   let arrows='';
-  if(choices)arrows=choices.map(to=>arrow(p.pos,to,true)).join('');
+  if(choices)arrows=branchSvg()+choices.map(to=>arrow(p.pos,to,true)).join('');
   else if(phase==='roll'){const o=MAP.options(p.pos,p.prev,true);if(o.length>1)arrows=o.map(to=>arrow(p.pos,to,false)).join('');}
-  if(!$('#bd svg'))$('#bd').innerHTML=`<svg viewBox="0 0 ${VW} ${VH}"><g id="gl"></g><g id="gk"></g><g id="ga"></g></svg><div id="cb"></div>`;
-  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox()+tradeBox();updateTokens();
+  if(!$('#bd svg')){$('#bd').innerHTML=`<svg viewBox="0 0 ${VW} ${VH}"><g id="gl"></g><g id="gk"></g><g id="ga"></g></svg><div id="cb"></div>`;CAM=null;}
+  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox()+tradeBox()+stayBox();updateTokens();camUpdate();
   if($('#cb .cov')){if(!FLIP_SHOWN){FLIP_SHOWN=true;$('#bd').scrollIntoView({behavior:'smooth',block:'start'});}}else FLIP_SHOWN=false;
 
   const trading=(phase==='act'||(phase==='move'&&extraOn))&&!need&&((t.type==='stock'&&!upUsed)||extraOn);
@@ -1413,7 +1486,8 @@ function render(){
     const ord=[winner,...P.map((_,i)=>i).filter(i=>i!==winner).sort((a,b)=>assets(b)-assets(a))];
     act='<b>遊戲結束</b><br>'+ord.map((i,k)=>`${k+1}. <b style="color:${C[i]}">${pn(i)}</b> ${money(assets(i))}${k===0?' 🏆':''}`).join('<br>');
   }
-  else if(choices)act=`<div class="hint">請點選箭頭決定方向（剩 ${left} 步）</div>`;
+  else if(stayAsk)act=`<div class="hint">走到「${nm(p.pos)}」了，要停在這裡嗎？</div>`+(ME<0||ME===turn?`<button class="big" onclick="stayYes()">✔ 停在這裡</button><button onclick="stayNo()">↶ 退回岔路重選</button>`:'');
+  else if(choices)act=`<div class="hint">請點選箭頭決定方向（剩 ${left} 步）。虛線框＝這條路走到底的終點（「終」＝會停在那；「…」＝前面還有岔路）</div>`+(fk.length&&(ME<0||ME===turn)?`<button onclick="forkBack()">↶ 回到上一個岔路</button>`:'');
   else if(phase==='move')act=extraOn?`<div class="hint">先進行股票交易（還剩 ${left} 步）</div><button class="big" onclick="closeExtra()">結束股市交易，繼續前進</button>`:`<div>移動中…剩 ${left} 步</div>`;
   else if(phase==='roll')act=`<button class="big" onclick="roll()" ${busy?'disabled':''}>擲骰</button>`;
   else{
@@ -1456,7 +1530,7 @@ function render(){
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
   $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`+coBox();
-  mfxPlay();sfxPlay();casinoRender();
+  mfxPlay();sfxPlay();camBtn();casinoRender();
   $('#md').innerHTML=auc?aucModal():cardShow?cardModal():alloc?allocModal():ask?askModal():need?modal():offer?offerModal():tradeUI?composeModal():'';
 }
 const CARDS=buildCards();

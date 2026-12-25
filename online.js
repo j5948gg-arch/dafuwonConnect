@@ -6,7 +6,7 @@ const tx = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ token, .
 const rpc = (fn, ...args) => tx({ t: 'act', fn, args });
 qty = Object.fromEntries(RK.map((r) => [r, 1]));
 
-roll = () => rpc('roll'); pick = (to) => rpc('pick', to); buyLand = () => rpc('buyLand'); buyout = () => rpc('buyout');
+roll = () => rpc('roll'); pick = (to) => rpc('pick', to); stayYes = () => rpc('stayYes'); stayNo = () => rpc('stayNo'); forkBack = () => rpc('forkBack'); buyLand = () => rpc('buyLand'); buyout = () => rpc('buyout');
 upgradeAt = (id) => rpc('upgradeAt', id); investAt = (id, amt) => rpc('investAt', id, amt); endTurn = () => rpc('endTurn'); flipAt = (k) => rpc('flipAt', k); cardOk = () => rpc('cardOk');
 askPick = (k) => rpc('askPick', k); askSkip = () => rpc('askSkip');
 allocOk = () => tx({ t: 'act', fn: 'allocOk', args: [], vals: alloc.vals });
@@ -21,7 +21,7 @@ confirmNeed = () => rpc('confirmNeed'); cancelNeed = () => rpc('cancelNeed');
 
 const setRule = (k, v) => tx({ t: 'rules', rules: { ...LRULES, [k]: v } });
 function applyState(s) {
-  ({ P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, co, sfx, sfxSeq, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
+  ({ stayAsk, fk, P, owner, lv, inv, chg, winner, base, tollMod, landMod, traded, ask, alloc, sf, deck, upUsed, upIds, flipUsed, justBought, lastCard, stock, extraOn, turn, phase, left, dice, rollSeq, first, choices, busy, logs, need, co, sfx, sfxSeq, mfx, mfxSeq, auc, offer, offerN, hist, shist, cardShow, RULES, kl, kc, pot, aidPot, chest, skull, roundNo, lotto, lottoUsed, landSeq, casino } = s);
   applyLocale();   // 台灣地名版：依伺服器的規則切換地名
 }
 function connect() {

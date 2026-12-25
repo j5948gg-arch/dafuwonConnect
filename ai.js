@@ -6,7 +6,7 @@ const ALL_MODAL_FN = [].concat(...Object.values(MODAL_FN));
 // 玩家送來的動作先在這裡驗證，再呼叫引擎函式
 function safeAct(fn, a, ex) {
   if (phase === 'over' || !Array.isArray(a)) return;
-  const int = (v) => Number.isInteger(v), reg = (r) => RK.includes(r);
+  const int = (v) => Number.isInteger(v), reg = (r) => RK.includes(r) || (typeof co !== 'undefined' && !!co && Object.prototype.hasOwnProperty.call(co, r));   // 五區代號或公司代號（JEW/HOU/LAN/SEC）
   const who0 = ex && ex.who;   // 賭場：非自己回合的玩家隨時可操作，不受彈窗限制（各函式自行檢查資格）
   if (/^casino/.test(fn)) {
     switch (fn) {
@@ -30,6 +30,9 @@ function safeAct(fn, a, ex) {
   switch (fn) {
     case 'roll': return roll();
     case 'pick': return int(a[0]) && pick(a[0]);
+    case 'stayYes': return stayYes();
+    case 'stayNo': return stayNo();
+    case 'forkBack': return forkBack();
     case 'buyLand': return buyLand();
     case 'buyout': return buyout();
     case 'upgradeAt': return int(a[0]) && T[a[0]] && upgradeAt(a[0]);
@@ -80,6 +83,7 @@ function aiStep() {
   }
   if (extraOn) return aiTrade() || closeExtra();
   if (phase === 'roll') return roll();
+  if (stayAsk) return stayYes();   // AI 走完直接停下
   if (choices) return pick(PRO[i] ? proChoose(i) : pick1(choices));
   if (phase !== 'act') return;
   const c = p.cash, own = t.type === 'land' ? owner[t.id] : undefined;

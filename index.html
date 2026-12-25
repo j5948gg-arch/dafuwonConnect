@@ -61,6 +61,9 @@ input[type=number]{width:56px;font:inherit;padding:4px;border-radius:6px;border:
 #co{margin-top:0}.corow{border-top:1px solid var(--bd);padding:6px 0}.corow:first-of-type{margin-top:4px}
 .coh{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.coic{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;font-size:14px}
 .cop{font-size:18px;font-weight:800}.cochair{margin-left:auto;font-size:13px}.cos{font-size:12px;margin-top:3px;opacity:.9}.cos small{opacity:.75}
+/* 走完岔路後的「要停在這裡嗎？」 */
+.stayq{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:4;background:var(--panel);border:2px solid var(--accent);border-radius:12px;padding:10px 14px;box-shadow:0 6px 22px rgba(0,0,0,.28);max-width:92%;text-align:center}
+.stayq .si{font-size:13px;margin:4px 0}.stayq .sb{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px}.stayq .sb button{margin:0}
 .trh>small{margin:0 2px}
 .trsec{margin:10px 0 2px;padding-top:8px;border-top:2px solid var(--bd);font-weight:700;font-size:13px}
 .trv{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:12px;margin-top:4px}.trv>span{margin-right:18px}.tbad{color:#e04b4b;margin-left:6px}.tgd{opacity:.7;margin-left:6px}.tdim{opacity:.5}
@@ -113,7 +116,7 @@ input[type=text]{font:inherit;padding:6px;border-radius:6px;border:1px solid var
 </style></head><body>
 <h1>世界大富翁（連線版）</h1>
 <div id="lobby"></div>
-<div id="game" style="display:none"><div class="topbar"><div id="st" class="box"></div><div id="tb"></div></div><div class="lay" id="lay"><label>版面比例（只影響你自己的畫面）　資訊欄 <input type="range" id="lz" min="30" max="100" step="5" value="60" aria-label="地圖佔畫面寬度"> 地圖 <b id="lzv"></b></label> <button id="lzr" type="button">恢復預設</button> <button id="sfxb" type="button" onclick="sfxToggle()" title="只影響你自己的設備">🔊 音效：開</button></div>
+<div id="game" style="display:none"><div class="topbar"><div id="st" class="box"></div><div id="tb"></div></div><div class="lay" id="lay"><label>版面比例（只影響你自己的畫面）　資訊欄 <input type="range" id="lz" min="30" max="100" step="5" value="60" aria-label="地圖佔畫面寬度"> 地圖 <b id="lzv"></b></label> <button id="lzr" type="button">恢復預設</button> <button id="sfxb" type="button" onclick="sfxToggle()" title="只影響你自己的設備">🔊 音效：開</button> <button id="camb" type="button" onclick="camToggle()" title="輪到自己時，地圖放大到以自己為中心；遇到岔路會自動拉開，看得到每條路的終點。只影響你自己的畫面">🔍 視野：±2 格</button></div>
 <div id="md"></div>
 <div class="wrap"><div class="board" id="bd"></div><div class="side" id="sd"></div></div></div>
 <div id="vt"></div>
