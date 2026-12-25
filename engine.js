@@ -1196,7 +1196,7 @@ function rollFx(){
   },80);
 }
 /* ---------- 右下角資訊區：小地圖／股價／持有數，玩家自己切換（只影響自己的畫面） ---------- */
-let MTAB='stock';
+let MTAB='hold',TRADE_WAS=false;   // 右下角預設顯示「持有數」（買賣股票最常用到）；買賣視窗每次跳出來時也會自動切到持有數，之後玩家要換回股價隨時可以按
 const MTABS=[['stock','股價'],['hold','持有數']];
 const setMTab=k=>{MTAB=k;render();};
 function miniBox(trading){
@@ -1394,6 +1394,7 @@ function tradeBox(){
     <div style="margin-top:8px"><button class="big" onclick="${extraOn?'closeExtra()':'tradeSkip()'}">${label}</button></div></div></div>`;
 }
 function render(){
+  {const ts=tradeShown();if(ts&&!TRADE_WAS)MTAB='hold';TRADE_WAS=ts;}
   const p=P[turn],t=T[p.pos];
   if(tradeUI&&(ME!==turn||!canOffer()))tradeUI=null;
   let lines='';
