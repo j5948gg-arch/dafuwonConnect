@@ -25,7 +25,7 @@
   // metric＝收費依據：flips 累積翻牌數／houses 持有土地的房屋等級總數／lands 持有土地數量／stocks 股票總市值（不含自家股票）
   // 想換公司名稱、圖示、收費單價，只改這張表；地圖上用 CO(代號,x,y) 放公司格。
   const COMPANIES = {
-    JEW: { code: 'JEW', name: '白林珠寶', stock: '白林股', icon: '💎', color: '#c2417c', metric: 'flips', rate: 300, rule: '每張翻牌 300 元' },
+    JEW: { code: 'JEW', name: '白林珠寶', stock: '白林股', icon: '💍', color: '#c2417c', metric: 'flips', rate: 300, rule: '每張翻牌 300 元' },
     HOU: { code: 'HOU', name: '宏韋房屋', stock: '宏韋股', icon: '🏠', color: '#d9772b', metric: 'houses', rate: 200, rule: '每級房屋 200 元（E=1 … S=6）' },
     LAN: { code: 'LAN', name: '萬鎮建設', stock: '萬鎮股', icon: '🏗️', color: '#2f7f6f', metric: 'lands', rate: 500, rule: '每塊土地 500 元' },
     SEC: { code: 'SEC', name: '明睿證券', stock: '明睿股', icon: '🏦', color: '#3b5fb5', metric: 'stocks', rate: 0.05, rule: '股票總市值 5%（不含自家股票）' },
