@@ -1171,37 +1171,7 @@ function casinoRender(){
 function confirmNeed(){const d=need.done;need=null;d();render();}
 function cancelNeed(){need=null;render();}
 
-/* ---------- 視角跟隨：輪到自己時，地圖放大到以自己為中心 ----------
-   CAM_R＝看自己周圍幾格（0＝整張地圖）。視窗長寬比和整張地圖一樣，所以版面不會跳動；靠近地圖邊緣時不會超出邊界（例如在最右邊就只往左、上、下多看）。
-   遇到岔路時，視窗會自動拉開，涵蓋每條路走到底的終點（見 branchInfo），讓玩家看得到所有路徑。只影響自己的畫面。 */
-let CAM_R=(()=>{try{const v=localStorage.getItem('camR');return v===null?2:Math.max(0,Math.min(4,+v||0));}catch(e){return 2;}})(),CAM=null,CAM_T=null,CAM_KEY='',CAM_RAF=0;
-function camRect(){
-  const full={x:0,y:0,w:VW,h:VH};
-  if(!CAM_R||phase==='over'||!P||!P[turn]||!(ME<0||ME===turn))return full;   // 只在輪到自己時放大（單機模式跟著目前玩家）
-  const asp=VW/VH,tc=T[P[turn].pos],R=CAM_R;
-  let w=Math.min(VW,Math.max((2*R+1)*SX,(2*R+1)*SY*asp));
-  const pts=[[cx(tc),cy(tc)]];
-  if(choices)branchInfo().forEach(b=>b.path.forEach(id=>pts.push([cx(T[id]),cy(T[id])])));   // 岔路：把每條路的終點都框進來
-  const xs=pts.map(a=>a[0]),ys=pts.map(a=>a[1]),x0=Math.min(...xs)-W/2-14,x1=Math.max(...xs)+W/2+14,y0=Math.min(...ys)-H/2-14,y1=Math.max(...ys)+H/2+14;
-  w=Math.min(VW,Math.max(w,x1-x0,(y1-y0)*asp));
-  const h=w/asp,mx=(x0+x1)/2,my=(y0+y1)/2;
-  return{x:Math.max(0,Math.min(VW-w,mx-w/2)),y:Math.max(0,Math.min(VH-h,my-h/2)),w,h};
-}
-function camUpdate(){
-  const svg=$('#bd svg');if(!svg||typeof requestAnimationFrame==='undefined')return;
-  svg.style.aspectRatio=VW+' / '+VH;   // 版面大小固定（不隨視窗放大縮小而跳動）
-  const t=camRect(),key=VW+'x'+VH,vb=r=>`${r.x.toFixed(1)} ${r.y.toFixed(1)} ${r.w.toFixed(1)} ${r.h.toFixed(1)}`;
-  if(!CAM||CAM_KEY!==key){CAM=t;CAM_T=t;CAM_KEY=key;svg.setAttribute('viewBox',vb(t));return;}
-  if(CAM_T&&Math.abs(t.x-CAM_T.x)<.5&&Math.abs(t.y-CAM_T.y)<.5&&Math.abs(t.w-CAM_T.w)<.5)return;   // 目標沒變
-  CAM_T=t;cancelAnimationFrame(CAM_RAF);
-  const f=CAM,t0=performance.now(),D=380;
-  const tick=now=>{const k=Math.min(1,(now-t0)/D),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
-    CAM={x:f.x+(t.x-f.x)*e,y:f.y+(t.y-f.y)*e,w:f.w+(t.w-f.w)*e,h:f.h+(t.h-f.h)*e};svg.setAttribute('viewBox',vb(CAM));
-    if(k<1)CAM_RAF=requestAnimationFrame(tick);else CAM=t;};
-  CAM_RAF=requestAnimationFrame(tick);
-}
-function camToggle(){const order=[2,3,1,0];CAM_R=order[(order.indexOf(CAM_R)+1)%order.length];try{localStorage.setItem('camR',String(CAM_R));}catch(e){}render();}
-function camBtn(){const b=document.getElementById('camb');if(b)b.textContent=CAM_R?`🔍 視野：±${CAM_R} 格`:'🔍 視野：全圖';}
+/* ---------- 岔路預覽（遇到岔路時，地圖上標出每條路走到底的終點）---------- */
 function branchSvg(){   // 岔路預覽：每條路用淡色線標出，終點加虛線框（「終」＝走完會停在這；「…」＝前面還有岔路）
   if(!choices)return '';
   const p=P[turn],a=T[p.pos];
@@ -1247,7 +1217,7 @@ function tileSvg(t){
   if(t.type==='fate'){fill='#dff3f0';icon=t.icon;sub=t.sub;}   // 命運格
   if(t.type==='lotto'){fill='#fff1c9';icon=t.icon;sub=t.sub;sub2=lotto?money(lotto.pot):'';}   // 樂透：格子上直接顯示目前獎金
   if(t.type==='rest'){fill='#e8e3f7';icon=t.icon;sub=t.sub;}
-  if(t.type==='company'&&co&&co[t.co]){const m=MAP.COMPANIES[t.co],c=co[t.co];fill=m.color;icon=m.icon;sub=`董事長：${c.chair>=0?'P'+(c.chair+1):'無'}`;sub2=`${c.price}`;}   // 公司格：底色＝公司色，顯示董事長與目前股價
+  if(t.type==='company'&&co&&co[t.co]){const m=MAP.COMPANIES[t.co],c=co[t.co];fill=m.color;icon=m.icon;sub=`基金・董事長${c.chair>=0?'P'+(c.chair+1):'無'}`;sub2=money(c.vault);}   // 公司格：底色＝公司色；下方大數字＝公司目前累積的基金（金庫），小字寫董事長（股價看資訊中心）
   const tc=((t.type==='gem'&&t.gem!=='topaz')||t.type==='company')?'#fff':'#222';
   const here=P.map((p,i)=>p.alive&&p.pos===t.id?i:-1).filter(i=>i>=0);
   const o=owner[t.id],flag=o===undefined?'':`<circle cx="${x+W-11}" cy="${y+11}" r="8" fill="${C[o]}" stroke="#fff" stroke-width="1.5"/><text x="${x+W-11}" y="${y+15}" font-size="10" font-weight="700" fill="${ink(C[o])}" text-anchor="middle">${o+1}</text>`;
@@ -1269,7 +1239,7 @@ function rollFx(){
   },80);
 }
 /* ---------- 右下角資訊區：小地圖／股價／持有數，玩家自己切換（只影響自己的畫面） ---------- */
-let MTAB='hold',TRADE_WAS=false;   // 右下角預設顯示「持有數」（買賣股票最常用到）；買賣視窗每次跳出來時也會自動切到持有數，之後玩家要換回股價隨時可以按
+let MTAB='hold',TRADE_WAS=false,TTAB='region',NTAB=null;   // TTAB：買賣視窗目前的分頁（region 地區股票／company 公司股票）；NTAB：缺錢賣股視窗的分頁   // 右下角預設顯示「持有數」（買賣股票最常用到）；買賣視窗每次跳出來時也會自動切到持有數，之後玩家要換回股價隨時可以按
 const MTABS=[['stock','股價'],['hold','持有數']];
 const setMTab=k=>{MTAB=k;render();};
 function miniBox(trading){
@@ -1371,8 +1341,14 @@ function modal(){
   const p=P[need.who],short=need.amount-p.cash;
   let body='';
   if(p.cash>=need.amount)body=`<p>現金已足夠。</p><button class="big" onclick="confirmNeed()">確認${need.desc}</button>`;
-  else if(hasStock(need.who))body=`<p>是否賣出股票？（尚有股票時不能賣地）</p><table>`+[...RK.filter(r=>p.st[r]>0),...CKS().filter(k=>csOf(need.who,k)>0)].map(r=>
-    `<tr><td>${SN(r)}</td><td>${co&&co[r]?csOf(need.who,r):p.st[r]} 股 × ${co&&co[r]?co[r].price:stock[r]}</td><td><button onclick="sellStock('${r}',1)">賣1</button><button onclick="sellEnough('${r}')">賣到夠</button><button onclick="sellStock('${r}',${co&&co[r]?csOf(need.who,r):p.st[r]})">全賣</button></td></tr>`).join('')+`</table>`;
+  else if(hasStock(need.who)){
+    const hasReg=RK.some(r=>p.st[r]>0),hasCo2=CKS().some(k=>csOf(need.who,k)>0);
+    const nt=(NTAB==='company'&&hasCo2)||(NTAB==='region'&&hasReg)?NTAB:(hasReg?'region':'company');   // 兩種都有才分頁；預設停在有持股的那一頁
+    const keys=nt==='company'?CKS().filter(k=>csOf(need.who,k)>0):RK.filter(r=>p.st[r]>0);
+    const tabs=hasReg&&hasCo2?`<div class="mtabs ttabs"><button class="${nt==='region'?'on':''}" onclick="setNTab('region')">🌍 地區股票</button><button class="${nt==='company'?'on':''}" onclick="setNTab('company')">🏢 公司股票</button></div>`:'';
+    body=`<p>是否賣出股票？（尚有股票時不能賣地）</p>${tabs}<table>`+keys.map(r=>{const isC=co&&co[r],n=isC?csOf(need.who,r):p.st[r];   // 公司股票直接顯示英文代號（JEW、HOU、LAN、SEC）
+      return `<tr><td>${isC?r:RN(r)}</td><td>${n} 股 × ${isC?co[r].price:stock[r]}</td><td><button onclick="sellStock('${r}',1)">賣1</button><button onclick="sellEnough('${r}')">賣到夠</button><button onclick="sellStock('${r}',${n})">全賣</button></td></tr>`;}).join('')+`</table>`;
+  }
   else if(need.noLand)body=`<p>已無股票可賣。</p>`;
   else body=`<p>已無股票可賣，可拍賣土地（底價＝地價＋升級投入；其他玩家競標，無人競標則銀行以底價收購）：</p>`+lands(need.who).map(t=>`<button onclick="sellLand(${t.id})">拍賣 ${t.name}（底價 ${money(landVal(t))}）</button>`).join('');
   const cancel=need.forced?'':`<button onclick="cancelNeed()">取消</button>`;
@@ -1407,6 +1383,7 @@ function aucModal(){
    數量（−／＋／快捷）、買入／賣出，以及預估花費。按「完成交易」收起；停在股市時收起後可從「📈 股票買賣」再開啟。 */
 const tradeCtx=()=>{const t=T[P[turn].pos];return (phase==='act'||(phase==='move'&&extraOn))&&!need&&((t.type==='stock'&&!upUsed)||extraOn);};
 const tradeShown=()=>tradeCtx()&&(ME<0||ME===turn)&&!cardShow&&!ask&&!alloc&&!auc&&!offer&&(extraOn||TSKIP!==landSeq);
+const setTTab=k=>{TTAB=k;render();},setNTab=k=>{NTAB=k;render();};
 const tradeSkip=()=>{TSKIP=landSeq;render();};
 const tradeReopen=()=>{TSKIP=-1;render();};
 const qtyAdd=(r,d)=>{qty[r]=Math.max(1,(qty[r]|0)+d);render();};
@@ -1457,17 +1434,20 @@ function tradeBox(){
       <div class="trv"><span id="tb_${k}">${pt.buy}</span><span id="ts_${k}">${pt.sell}</span></div></div>`;
   }).join('');
   const crowBox=crow?`<div class="trsec">🏢 公司股票（買賣不影響公司股價；持股最多者擔任董事長，踩到該公司格只付 5 折）</div>${crow}`:'';
+  const hasCo=CKS().length>0,tab=hasCo&&TTAB==='company'?'company':'region';
+  const regN=RK.reduce((n,r)=>n+p.st[r],0),coN=CKS().reduce((n,k)=>n+csOf(turn,k),0);
+  const tabsHtml=hasCo?`<div class="mtabs ttabs"><button class="${tab==='region'?'on':''}" onclick="setTTab('region')">🌍 地區股票<small>（持有 ${regN} 股）</small></button><button class="${tab==='company'?'on':''}" onclick="setTTab('company')">🏢 公司股票<small>（持有 ${coN} 股）</small></button></div>`:'';
   const t=T[p.pos],lsUp=lands(turn).some(x=>(lv[x.id]||0)<5&&x.id!==justBought);
   const note=!extraOn&&t.type==='stock'&&noTrade()&&lsUp&&!RULES.invest?'<div class="csub">不想買賣的話，按「先不交易」，可改為升級一處土地（升級後本次不能買賣股票）。</div>':'';
   const label=extraOn?(phase==='move'?'完成交易，繼續前進':'完成交易'):(noTrade()?'先不交易':'完成交易');
   return `<div class="cov"><div class="box tpop"><b>📈 股票買賣</b> <span class="tag">${ctx}</span>
     <div class="csub">${pnA(turn)}｜現金 <b>${money(p.cash)}</b>｜總資產 ${money(assets(turn))}｜已交易 ${done}／${allK.length} 檔</div>
     <div class="csub" style="margin-top:0">每區每次只能交易一次（買或賣擇一）｜每區持股上限 ${MAXH} 股${RULES.imp?'｜價格衝擊：買越多越貴、賣越多跌越深':''}</div>
-    ${rows}${crowBox}${note}
+    ${tabsHtml}${tab==='company'?crowBox:rows}${note}
     <div style="margin-top:8px"><button class="big" onclick="${extraOn?'closeExtra()':'tradeSkip()'}">${label}</button></div></div></div>`;
 }
 function render(){
-  {const ts=tradeShown();if(ts&&!TRADE_WAS)MTAB='hold';TRADE_WAS=ts;}
+  {const ts=tradeShown();if(ts&&!TRADE_WAS){MTAB='hold';TTAB='region';}TRADE_WAS=ts;}
   const p=P[turn],t=T[p.pos];
   if(tradeUI&&(ME!==turn||!canOffer()))tradeUI=null;
   let lines='';
@@ -1475,8 +1455,8 @@ function render(){
   let arrows='';
   if(choices)arrows=branchSvg()+choices.map(to=>arrow(p.pos,to,true)).join('');
   else if(phase==='roll'){const o=MAP.options(p.pos,p.prev,true);if(o.length>1)arrows=o.map(to=>arrow(p.pos,to,false)).join('');}
-  if(!$('#bd svg')){$('#bd').innerHTML=`<svg viewBox="0 0 ${VW} ${VH}"><g id="gl"></g><g id="gk"></g><g id="ga"></g></svg><div id="cb"></div>`;CAM=null;}
-  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox()+tradeBox()+stayBox();updateTokens();camUpdate();
+  if(!$('#bd svg'))$('#bd').innerHTML=`<svg viewBox="0 0 ${VW} ${VH}"><g id="gl"></g><g id="gk"></g><g id="ga"></g></svg><div id="cb"></div>`;
+  $('#ga').innerHTML=arrows;$('#cb').innerHTML=cardBox()+lottoInfoBox()+lottoBox()+tradeBox()+stayBox();updateTokens();
   if($('#cb .cov')){if(!FLIP_SHOWN){FLIP_SHOWN=true;$('#bd').scrollIntoView({behavior:'smooth',block:'start'});}}else FLIP_SHOWN=false;
 
   const trading=(phase==='act'||(phase==='move'&&extraOn))&&!need&&((t.type==='stock'&&!upUsed)||extraOn);
@@ -1530,7 +1510,7 @@ function render(){
     指定點數（測試） <select onchange="force=this.value">${['0','1','2','3','4','5','6'].map(v=>`<option value="${v}" ${v===force?'selected':''}>${v==='0'?'隨機':v}</option>`).join('')}</select>
     <button onclick="reset()">重來</button></div>`;
   $('#sd').innerHTML=head+(phase==='over'?histChart():'')+`<div class="prow"><div class="pcol">${pls}</div><div class="rcol"><div class="box" id="log">${logs.join('<br>')}</div><div class="box" id="mm">${miniSvg()}</div></div></div>`+stk+`<div class="box" id="mini">${miniBox(trading)}</div>`+coBox();
-  mfxPlay();sfxPlay();camBtn();casinoRender();
+  mfxPlay();sfxPlay();casinoRender();
   $('#md').innerHTML=auc?aucModal():cardShow?cardModal():alloc?allocModal():ask?askModal():need?modal():offer?offerModal():tradeUI?composeModal():'';
 }
 const CARDS=buildCards();
